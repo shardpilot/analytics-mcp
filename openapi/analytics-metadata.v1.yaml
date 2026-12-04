@@ -1,0 +1,981 @@
+info:
+    title: Analytics MCP metadata tools
+    version: "1"
+openapi: 3.1.0
+paths:
+    /v1/analytics/dashboards:
+        get:
+            description: 'The response contains sanitized bounded Dashboard DSL metadata and never contains preview rows, card result rows, actor lists, cached query results, accepted analytics facts, raw payloads, raw props/context JSON, raw actor/session identifiers, or database SQL. Pages in the list''s own order, most recently updated first (updated_at DESC, then key ASC). Pass a page''s next_cursor as cursor to read the next one; next_cursor is null on the last page. The cursor is a position in that order, and updated_at changes when a row is edited: a row edited while a client pages moves ahead of the cursor and is not returned on that pass. total counts the whole filtered list, so a client that reads fewer rows than total across its pages knows the pass was short and can start again. A cursor from another list, scope or filter is a 400.'
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - draft
+                        - active
+                        - archived
+                    type: string
+                - description: 'Ownership filter inside the caller''s visibility fence: mine = only dashboards owned by the calling subject (any visibility), org = only org-visible dashboards. Omitted = everything the caller may see (org-visible dashboards plus the caller''s own private ones).'
+                  in: query
+                  name: owned
+                  required: false
+                  schema:
+                    enum:
+                        - mine
+                        - org
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+                - description: Opaque continuation token from a previous page's next_cursor of the same list, scope and filters. A malformed token, or one issued for a different list, is a named 400, never a silent first page.
+                  in: query
+                  name: cursor
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List runtime Dashboard definition metadata
+    /v1/analytics/dashboards/{dashboard_key}:
+        get:
+            description: Reads one Dashboard definition by exact workspace_id, app_id, environment_id, and dashboard_key. This is metadata readback only and does not include preview rows, cached query results, actor lists, raw payloads, raw props/context JSON, or analytics facts.
+            operationId: ""
+            parameters:
+                - description: Lowercase stable Dashboard definition metadata key.
+                  in: path
+                  name: dashboard_key
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Get one runtime Dashboard definition
+    /v1/analytics/dashboards/{dashboard_key}/preview:
+        get:
+            description: Loads one active Dashboard definition by exact app-first scope and composes its cards through existing analytics query primitives. The response exposes dashboard metadata, card metadata, card state, safe aggregate rows/counts/rates/totals, query metadata, Segment selector metadata where present, selected safe property metadata where present, trust sources, and boundary labels. The preview never exposes raw actor identifiers, actor lists, raw props/context JSON, raw event payloads, raw unapproved property values, query result caches, SQL text, provider/model data, prompts, completions, tokens, secrets, or browser storage behavior. When overrides are available, `from` and `to` (both or neither) and `segment_key` override every card's window and Segment for this request only; nothing is stored. A card that cannot honor an override is unavailable (override_unsupported, or override_conflict when it carries its own Segment), never shown unfiltered. Off, the three parameters are refused as unknown.
+            operationId: ""
+            parameters:
+                - description: Lowercase stable Dashboard definition metadata key.
+                  in: path
+                  name: dashboard_key
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Window override start, RFC 3339 UTC; with `to`.
+                  in: query
+                  name: from
+                  required: false
+                  schema:
+                    type: string
+                - description: Window override end, RFC 3339 UTC, after `from`.
+                  in: query
+                  name: to
+                  required: false
+                  schema:
+                    type: string
+                - description: Segment override; fills only cards without their own Segment.
+                  in: query
+                  name: segment_key
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Preview one active runtime Dashboard through aggregate card reads
+    /v1/analytics/exports:
+        get:
+            description: Lists the workspace's export jobs as METADATA rows only — state, scope, ranges, error detail, expiry — never a download URL and never a manifest (the manifest summary rides the keyed status GET of a completed job). Cursor-paginated over the immutable keyset order created_at DESC, id DESC (both keys write-once; the opaque uuidv7 id is the tiebreak), limit 1..100 (default 50), has_more marking truncation and next_cursor the continuation token. app_id optionally narrows to one app's jobs; api-key principals resolve ONLY jobs matching their structural project pin (an omitted app_id narrows to the pin, a differing one is a typed 400), and a workspace-wide listing (no app_id) is reserved to console platform operators. Responses answer Cache-Control private, no-store — safe to poll, never safe to cache. The route returns 503 when unavailable.
+            operationId: listRawExportJobs
+            parameters:
+                - description: Optional workspace reference; blank adopts the token workspace. A non-blank value must spell the caller's own tenant (either identifier shape) — anything else is a cross-tenant mismatch.
+                  in: query
+                  name: workspace_id
+                  required: false
+                  schema:
+                    type: string
+                - description: Optional app narrowing. Api-key principals may only name their token's structural pin (omitted = the pin); a console listing without it is workspace-wide and reserved to platform operators.
+                  in: query
+                  name: app_id
+                  required: false
+                  schema:
+                    type: string
+                - description: Page size, 1..100 (default 50).
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+                - description: Opaque continuation token from a previous page's next_cursor; a malformed token is a named 400, never a silent first page.
+                  in: query
+                  name: cursor
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List raw event export jobs (cursor-paginated metadata)
+    /v1/analytics/exports/{job_id}:
+        get:
+            description: 'Reads one export job by its opaque server-generated id: state (queued, running, completed, failed, canceled, expired, purged), the requested and EFFECTIVE (clamp-disclosed) windows, error detail, and — for a COMPLETED job — the sealed manifest summary (part count, total bytes, total rows, sealed_at, and the artifact expires_at bound). METADATA ONLY, never a download URL: the absence of bearer material makes this GET safe to poll, and the Cache-Control private, no-store posture keeps it never safe to cache (authorization-derived workspace data must not be intermediary-cacheable). Api-key principals resolve only jobs matching their structural pin; a foreign-app or workspace-wide job answers 404 indistinguishable from a missing id (no existence oracle). The route returns 503 when unavailable.'
+            operationId: getRawExportJob
+            parameters:
+                - description: The server-generated opaque export-job id (the sole address).
+                  in: path
+                  name: job_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Optional workspace reference; blank adopts the token workspace. A non-blank value must spell the caller's own tenant (either identifier shape) — anything else is a cross-tenant mismatch.
+                  in: query
+                  name: workspace_id
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Read one raw event export job's status (metadata only)
+    /v1/analytics/market-watchlist:
+        get:
+            description: Each entry names a competitor app + store-chart bucket the market-rank watcher diffs day-over-day to emit market_rank_change signals into the /v1/analytics/signals inbox. The universal-scope rank facts are NEVER filtered by workspace; this row only binds which competitor a workspace is notified about. The response carries only watchlist metadata — no signals, analytics facts, raw payloads, raw actor/session identifiers, SQL, tokens, or secrets.
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - enabled
+                        - disabled
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List market-intelligence competitor watchlist entries
+    /v1/analytics/monitor-incidents:
+        get:
+            description: Lists explicit user-triggered Runtime Monitor Incident triage metadata for an exact app-first scope. The response never contains Monitor evaluation history rows, Status Summary rows/totals/results, current/latest metric values, latest-history snapshots, query rows/caches, raw event payloads, raw props/context JSON, raw actor/session/user identifiers, actor lists, SQL text, provider/model/GitHub payloads, tokens, secrets, notifications, or governed actions.
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - open
+                        - acknowledged
+                        - resolved
+                    type: string
+                - description: ""
+                  in: query
+                  name: severity
+                  required: false
+                  schema:
+                    enum:
+                        - info
+                        - warning
+                        - critical
+                    type: string
+                - description: ""
+                  in: query
+                  name: monitor_key
+                  required: false
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List runtime Monitor incident triage metadata
+    /v1/analytics/monitor-incidents/{incident_key}/timeline:
+        get:
+            description: Lists immutable sanitized lifecycle audit metadata for one explicit Runtime Monitor Incident in the exact app-first scope. Timeline rows are written only when create, acknowledge, or resolve transitions are successfully persisted. Duplicate unresolved create, idempotent acknowledge, idempotent resolve, failed validation, and unavailable dependencies do not append duplicate timeline events.
+            operationId: ""
+            parameters:
+                - description: Server-generated Runtime Monitor Incident metadata key; may be UUID-shaped.
+                  in: path
+                  name: incident_key
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List runtime Monitor incident lifecycle audit timeline
+    /v1/analytics/monitors:
+        get:
+            description: 'The response contains sanitized bounded Monitor DSL metadata and never contains Monitor evaluation rows, evaluation caches, incidents, notifications, actor lists, accepted analytics facts, accepted DebugView rows, Dashboard preview rows, card result rows, Segment preview rows, query result rows, raw payloads, raw props/context JSON, raw actor/session identifiers, SQL text, provider/model data, tokens, or secrets. Pages in the list''s own order, most recently updated first (updated_at DESC, then key ASC). Pass a page''s next_cursor as cursor to read the next one; next_cursor is null on the last page. The cursor is a position in that order, and updated_at changes when a row is edited: a row edited while a client pages moves ahead of the cursor and is not returned on that pass. total counts the whole filtered list, so a client that reads fewer rows than total across its pages knows the pass was short and can start again. A cursor from another list, scope or filter is a 400.'
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - draft
+                        - active
+                        - archived
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+                - description: Opaque continuation token from a previous page's next_cursor of the same list, scope and filters. A malformed token, or one issued for a different list, is a named 400, never a silent first page.
+                  in: query
+                  name: cursor
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List runtime Monitor definition metadata
+    /v1/analytics/monitors/{monitor_key}/escalation-policy:
+        get:
+            description: A monitor without a policy answers 404. A hidden or missing parent monitor returns 404 before configuration is read or changed; shared dashboards and their owner remain subject to the normal project-role checks.
+            operationId: ""
+            parameters:
+                - description: Lowercase stable Monitor definition metadata key.
+                  in: path
+                  name: monitor_key
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Read one monitor's escalation re-notify policy
+    /v1/analytics/monitors/{monitor_key}/evaluation:
+        get:
+            description: 'Loads one Monitor definition by exact app-first scope. Active monitors compose the referenced Dashboard/card through the existing Dashboard preview service path; draft or archived monitors return state=unavailable without executing Dashboard preview. The response exposes aggregate evaluation data only: Monitor metadata, Dashboard/card metadata, metric key, operator, threshold, current aggregate value when available, state ok, breached, unavailable, or error, generated timestamp, trust sources, and boundary labels. It never exposes raw actor/session/event identifiers, actor lists, raw event payloads, raw props/context JSON, raw unapproved property values, query result caches, SQL text, provider/model data, prompts, completions, tokens, secrets, incidents, notifications, or browser storage behavior.'
+            operationId: ""
+            parameters:
+                - description: Lowercase stable Monitor definition metadata key.
+                  in: path
+                  name: monitor_key
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Evaluate one active runtime Monitor through Dashboard preview readback
+    /v1/analytics/monitors/{monitor_key}/evaluations:
+        get:
+            description: 'Rows expose bounded aggregate metadata only: Monitor key, Dashboard key, card key, metric key, operator, threshold, current value when available, state, severity, record source, evaluated_at, recorded_at, trust sources, and boundary labels. record_source can be console_manual, api_manual, or scheduled_local. The response never exposes raw actor/user/session/event IDs, actor lists, raw props/context JSON, raw event payloads, raw unapproved property values, query caches, SQL text, provider/model/GitHub data, tokens, secrets, incidents, notifications, scheduler internals, or raw stack traces.'
+            operationId: ""
+            parameters:
+                - description: Lowercase stable Monitor definition metadata key.
+                  in: path
+                  name: monitor_key
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: window
+                  required: false
+                  schema:
+                    enum:
+                        - 24h
+                        - 7d
+                        - 30d
+                    type: string
+                - description: ""
+                  in: query
+                  name: state
+                  required: false
+                  schema:
+                    enum:
+                        - ok
+                        - breached
+                        - unavailable
+                        - error
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List runtime Monitor evaluation history
+    /v1/analytics/monitors/{monitor_key}/sink-routes:
+        get:
+            description: Each route links the monitor to one sink with a role — primary routes narrow the monitor's breach fan-out to exactly the routed sinks (zero route rows keeps the scope-level fan-out); escalation routes form the escalation sink set the re-notify leg switches to. The response carries route metadata only — no signals, secrets, or URLs. A hidden or missing parent monitor returns 404 before configuration is read or changed; shared dashboards and their owner remain subject to the normal project-role checks.
+            operationId: ""
+            parameters:
+                - description: Lowercase stable Monitor definition metadata key.
+                  in: path
+                  name: monitor_key
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List one monitor's notification sink routes
+    /v1/analytics/monitors/status-summary:
+        get:
+            description: Composes a read-only Runtime Monitor Status Summary for exact app-first scope. limit caps returned rows only; it does not truncate the active Monitor definition scope used for totals or severity/state filtering. The response contains aggregate/sanitized Monitor keys, display names, severity, Dashboard/card/metric/operator/threshold, latest aggregate value/state/source/timestamps, readback metadata, trust sources, and boundary labels only.
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: window
+                  required: false
+                  schema:
+                    enum:
+                        - 24h
+                        - 7d
+                        - 30d
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+                - description: ""
+                  in: query
+                  name: severity
+                  required: false
+                  schema:
+                    enum:
+                        - info
+                        - warning
+                        - critical
+                    type: string
+                - description: ""
+                  in: query
+                  name: state
+                  required: false
+                  schema:
+                    enum:
+                        - ok
+                        - breached
+                        - unavailable
+                        - error
+                        - no_recent_history
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Read runtime Monitor status summary
+    /v1/analytics/notification-sinks:
+        get:
+            description: The webhook URL is a stored credential, envelope-encrypted at rest; responses carry ONLY the two non-secret display fields captured at write time (webhook_url_scheme_host + webhook_url_last4) — no API response, log line, or error string ever carries the raw URL or its ciphertext. The response never contains signals, incidents, notifications, analytics facts, raw payloads, raw actor/session identifiers, SQL text, tokens, or secrets.
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - enabled
+                        - disabled
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+                - description: Opt-in extra field. include=last_delivery adds each attempted sink's last_delivery; without it the response carries no such field. Any other value is refused.
+                  in: query
+                  name: include
+                  required: false
+                  schema:
+                    enum:
+                        - last_delivery
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List notification sink metadata
+    /v1/analytics/observed-events:
+        get:
+            description: Lists observe-lane event groups (events accepted with observed validation status, grouped by event_name + source + schema_version) inside the requested window, ordered by volume descending and bounded to 500 groups. The tracking plan supplies the status — a group whose tracking-plan row is gone reports the honest "observed" fallback, and a group promoted earlier reports "active" (its historical observed rows remain inside the window).
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Window preset; defaults to 7d. window=custom requires both from and to.
+                  in: query
+                  name: window
+                  required: false
+                  schema:
+                    enum:
+                        - 7d
+                        - 30d
+                        - 90d
+                        - custom
+                    type: string
+                - description: RFC3339 inclusive window start; required when window=custom, rejected otherwise. Truncated to millisecond precision.
+                  in: query
+                  name: from
+                  required: false
+                  schema:
+                    type: string
+                - description: RFC3339 exclusive window end; required when window=custom, rejected otherwise. The custom span must not exceed 366 days.
+                  in: query
+                  name: to
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List the observed-events inbox
+    /v1/analytics/segments:
+        get:
+            description: The response contains sanitized Segment DSL metadata and never contains preview rows, actor lists, cached results, accepted analytics facts, raw props/context JSON, or raw actor/session identifiers.
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: false
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - active
+                        - draft
+                        - archived
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List runtime Segment definition metadata
+    /v1/analytics/segments/{segment_key}:
+        get:
+            description: This is metadata readback only and never includes preview rows, actor lists, cached results, accepted analytics facts, or raw props/context JSON.
+            operationId: ""
+            parameters:
+                - description: Lowercase stable Segment definition metadata key.
+                  in: path
+                  name: segment_key
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Get one runtime Segment definition
+    /v1/analytics/signals:
+        get:
+            description: 'The response contains bounded aggregate signal metadata (kind, metric key, window, observed/baseline/deviation values, severity, status, lifecycle timestamps, optional monitor/incident references) and never contains notification sink URLs, raw payloads, raw actor/session identifiers, actor lists, SQL text, provider/model/GitHub data, tokens, or secrets. Without an order parameter the endpoint returns the newest-seen rows (last_seen_at DESC, signal_key ASC) up to limit — unchanged legacy behavior. order=asc flips to the oldest-mutation-first keyset drain (mutation_at ASC, signal_key ASC) and admits the exclusive keyset cursor since_mutation_at + since_signal_key (both together, or neither): only rows whose (mutation_at, signal_key) tuple sorts strictly after the cursor are returned, so a consumer pages a >limit scope losslessly — including batches sharing one timestamp (one scheduler transaction stamps its batch with a single now()) — by echoing the last row of each page (its mutation_at + signal_key) as the next cursor. The walk keys on mutation_at, the MATERIAL mutation stamp, advanced only by ONE-SHOT events: set on first materialization, and moved by a non-finite-value repair or the open→recovered flip to the greater of its current value and the current wall clock minus half the horizon — a floor that is provably ahead of any cursor a consumer could hold by the mutation''s commit (so a material change can never land behind an already-advanced cursor, even from a writer transaction begun long before it commits), while a still-young stamp is left to age toward delivery. Pure re-seen refreshes and SEVERITY changes deliberately do not move the stamp: a repeatable material trigger would let an exact-cadence severity oscillation reset the row''s visibility age forever and starve it — instead every row''s stamp settles after at most two one-shot events, the walk serves the row''s LATEST content (including its current severity) when it reaches it, and consumers needing live severity read the real-time desc window. The stamp is monotonic per row. (last_seen_at is data-seen semantics and does not move on recovery; updated_at is the every-change row stamp and is NOT the walk key.) Visibility horizon: mutation_at is stamped at writer TRANSACTION START and writers overlap, so commits can land out of timestamp order; to keep the walk lossless, asc pages serve only rows whose mutation_at is older than a fixed horizon — twice the server''s guarded-write transaction deadline (60s), i.e. currently 120 seconds — behind the database clock. Every signal writer runs under that armed transaction deadline, so once a stamp ages past the horizon no further row can ever appear at or before it: the served prefix is immutable and a cursor advanced through it cannot miss a late commit. Consequently a material mutation enters the asc walk at most ~120s after commit (the DESC legacy window stays real-time), and the page-fill guarantee reads: a page shorter than limit means the walk has drained every material mutation up to the horizon — defensive row skips never shorten a page mid-ledger.'
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - open
+                        - recovered
+                    type: string
+                - description: ""
+                  in: query
+                  name: kind
+                  required: false
+                  schema:
+                    enum:
+                        - monitor_breach
+                        - anomaly
+                        - market_rank_change
+                        - crash_volume_breach
+                        - crash_volume_burst
+                        - quota_threshold
+                    type: string
+                - description: ""
+                  in: query
+                  name: limit
+                  required: false
+                  schema:
+                    type: integer
+                - description: 'Sort direction. Omitted or desc: the original newest-seen window (last_seen_at DESC, signal_key ASC). asc: the oldest-mutation-first keyset drain (mutation_at ASC, signal_key ASC) — the only order that admits since_mutation_at/since_signal_key.'
+                  in: query
+                  name: order
+                  required: false
+                  schema:
+                    enum:
+                        - asc
+                        - desc
+                    type: string
+                - description: Keyset cursor timestamp (RFC 3339; echo the mutation_at of the previous page's final row verbatim). Requires order=asc and since_signal_key; returns only rows whose (mutation_at, signal_key) sorts strictly after the cursor tuple.
+                  in: query
+                  name: since_mutation_at
+                  required: false
+                  schema:
+                    type: string
+                - description: Keyset cursor tie-break (the signal_key of the previous page's final row; server-generated, may be UUID-shaped). Requires order=asc and since_mutation_at — the cursor covers the full sort key so equal-timestamp batches paginate losslessly.
+                  in: query
+                  name: since_signal_key
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List analytics signal ledger rows
+    /v1/analytics/tracking-plan/events:
+        get:
+            description: ""
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: event_name
+                  required: false
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: source
+                  required: false
+                  schema:
+                    enum:
+                        - client
+                        - server
+                        - backend
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - observed
+                        - draft
+                        - active
+                        - deprecated
+                        - blocked
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List tracking-plan event definitions
+    /v1/analytics/tracking-plan/properties:
+        get:
+            description: ""
+            operationId: ""
+            parameters:
+                - description: ""
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: event_name
+                  required: false
+                  schema:
+                    type: string
+                - description: ""
+                  in: query
+                  name: scope
+                  required: false
+                  schema:
+                    enum:
+                        - event
+                        - user
+                        - session
+                        - device
+                        - app
+                        - campaign
+                        - experiment
+                        - context
+                    type: string
+                - description: ""
+                  in: query
+                  name: status
+                  required: false
+                  schema:
+                    enum:
+                        - observed
+                        - draft
+                        - active
+                        - deprecated
+                        - blocked
+                    type: string
+                - description: ""
+                  in: query
+                  name: pii_classification
+                  required: false
+                  schema:
+                    enum:
+                        - safe
+                        - pseudonymous
+                        - direct_pii
+                        - sensitive
+                        - forbidden
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List tracking-plan property definitions
