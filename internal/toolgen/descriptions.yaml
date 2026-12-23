@@ -1,4 +1,4 @@
-# Agent-facing descriptions for the 45 Analytics MCP read tools.
+# Agent-facing descriptions for the 52 Analytics MCP read tools.
 #
 # toolgen takes route names, parameter types, enums, integer bounds, and
 # requiredness from the vendored OpenAPI specs, and takes every tool and
@@ -6,9 +6,9 @@
 # Every tool description is at most 300 characters.
 
 shared_params:
-  workspace_id: "Workspace ID; default scope if omitted."
-  app_id: "App ID; default scope if omitted."
-  environment_id: "Environment ID; default scope if omitted."
+  workspace_id: "Omit for the default scope."
+  app_id: "Omit for the default scope."
+  environment_id: "Omit for the default scope."
   from: "Range start (RFC3339 inclusive; with to, max 366d)."
   to: "Range end (RFC3339 exclusive; with from)."
   window: "Lookback preset (ignored with from/to)."
@@ -173,14 +173,42 @@ tools:
     description: "List enabled analytics packs, metric keys, compatible aggregations, and dimensions for this app environment. Call before query_pack_metric to get valid keys. Read-only."
 
   get_acquisition_report:
-    description: "Read daily installs, revenue, ad spend, and ROAS/CPI by campaign, ad, or creative. If coverage hides a ratio, say so; never infer or report 0. Spans 1-31 account dates. Read-only."
+    description: "Read daily installs, revenue, ad spend, and ROAS/CPI by campaign. If coverage hides a ratio, say so; never infer or report 0. Spans 1-31 account dates. Read-only."
     params:
       from_day: "First account date (YYYY-MM-DD, inclusive)."
       through_day: "End account date (YYYY-MM-DD, exclusive; 1-31 days)."
       horizon_days: "Revenue horizon in UTC days from install (1, 7, or 30; default 7)."
-      grain: "Reporting level: campaign (default), ad, or creative."
-      replay_click_days: "Optional alternative click window (pair with replay_view_hours at campaign grain)."
-      replay_view_hours: "Optional alternative view window (pair with replay_click_days at campaign grain)."
+      grain: "Reporting level: campaign (default). ad and creative are refused: an install names its campaign only."
+
+  get_game_standard:
+    description: "Check which of the ten things every game sends arrive, what to repair, and which own events only look like one. Done when open and questions are 0: send what is missing (the command shardpilot check names the events), or name it in none. Read-only."
+    params:
+      none: "Parts this game lacks, comma-separated: progressions, tutorial, features, resources, ads, purchases, crashes, accounts."
+
+  get_campaign_advice:
+    description: "Read the answer for each paid campaign of the last 14 finished days: stop, keep, how many players are missing, or that nobody can tell. Changes nothing in an ad account. Read-only."
+
+  get_link_results:
+    description: "Read what each of the studio's Google Play links brought in 84 days: opens, new players, who came back. The code is the end of the link's address. Players who refuse measurement are missing, so each brings at least this many. Read-only."
+
+  get_attribution_sources:
+    description: "Read when Google Play and the Google Ads costs were heard last; one that is absent was silent for 30 days. The studio's own links have their opens of the last 7 days instead. Always the players' environment. Read-only."
+
+  get_test_installs:
+    description: "List the newest 16 installs of a game's test builds with what Google Play said about their source. One per installation, within seconds, and only if ad measurement was allowed. Read-only."
+
+  get_starts:
+    description: "Read how often a game was started and how many starts were played. The others left the first page or did not agree; nobody can tell which. Older SDK versions are in neither number. Read-only."
+    params:
+      from_day: "First day (YYYY-MM-DD, at most 86 days ago; with through_day)."
+      through_day: "Day after the last one (YYYY-MM-DD, at most 31 days after from_day)."
+
+  get_levels:
+    description: "Read how far players get through a game's levels: who started and won each, who left the game there, and where they stop. A game that sends no progressions has none. Read-only."
+    params:
+      window: "Days before today, 7d or 28d (default 28d), and today as far as it has gone."
+      version: "Only players who got to the level on this app version (at most 128 characters)."
+      kind: "What to read, in the studio's own word, e.g. quest (only a to z and _, at most 40 characters); default the levels."
 
   get_runtime_ad_revenue:
     description: "Read blended ARPDAU (IAP + modeled ad revenue) and all-spend efficiency ratio. Modeled ad revenue is always separate from verified IAP; efficiency uses rolling window only. Read-only."

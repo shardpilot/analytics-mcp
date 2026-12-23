@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -27,12 +28,44 @@ import (
 	"github.com/shardpilot/analytics-mcp/internal/mcpserver"
 )
 
+// usage is for a person who starts the server by hand.
+const usage = `usage: analytics-mcp [help | version]
+
+Read-only MCP server for ShardPilot analytics. Without an argument it serves
+an MCP client over stdin and stdout; the client starts it.
+
+environment:
+  ANALYTICS_BASE_URL            address of the analytics API (required):
+                                https://app.shardpilot.com/api/analytics
+                                (plain http only to this machine)
+  ANALYTICS_API_KEY             analytics read key (required, never an argument):
+                                Console, Integrations, Agent & keys
+  ANALYTICS_WORKSPACE_ID        scope of a call that names none
+  ANALYTICS_APP_ID
+  ANALYTICS_ENVIRONMENT_ID
+  LOG_LEVEL                     debug, info (default), warn or error
+  ANALYTICS_HTTP_TIMEOUT        timeout of one request (default 15s)
+  ANALYTICS_MAX_RESPONSE_BYTES  largest answer it reads (default 32 MiB)
+`
+
 func main() {
+	if len(os.Args) > 1 {
+		// No client is connected yet, so stdout is free for these two.
+		switch strings.TrimLeft(os.Args[1], "-") {
+		case "help", "h":
+			fmt.Print(usage)
+			return
+		case "version":
+			fmt.Println(buildinfo.ServiceName, buildinfo.Current().VersionString())
+			return
+		}
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		// log.Fatal writes to stderr (log's default), keeping stdout clean for the
 		// MCP protocol even on a startup failure.
-		log.Fatalf("failed to load config: %v", err)
+		log.Fatalf("failed to load config: %v (analytics-mcp help lists the settings)", err)
 	}
 
 	logger := loggerFromLevel(cfg.LogLevel)

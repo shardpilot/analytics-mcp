@@ -1,6 +1,9 @@
 package buildinfo
 
-import "strings"
+import (
+	"runtime/debug"
+	"strings"
+)
 
 const ServiceName = "analytics-mcp"
 
@@ -18,9 +21,14 @@ type Info struct {
 }
 
 func Current() Info {
+	version := strings.TrimSpace(Version)
+	// `go install` at a version sets no linker value. Go itself writes that version into the binary.
+	if build, ok := debug.ReadBuildInfo(); ok && version == "dev" && build.Main.Version != "" && build.Main.Version != "(devel)" {
+		version = build.Main.Version
+	}
 	return Info{
 		Service: ServiceName,
-		Version: strings.TrimSpace(Version),
+		Version: version,
 		Commit:  strings.TrimSpace(Commit),
 		BuiltAt: strings.TrimSpace(BuiltAt),
 	}

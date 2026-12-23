@@ -1,5 +1,5 @@
 // This file implements the api-key exchange: TokenSource trades the configured
-// ShardPilot analytics api key (ANALYTICS_API_KEY, an `spak_...` secret) for a
+// ShardPilot analytics api key (ANALYTICS_API_KEY, a secret) for a
 // short-lived bearer token via the analytics service's POST
 // /v1/auth/api-key/exchange and hands that token to the Client for
 // `Authorization: Bearer` on every read.
@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,7 +30,8 @@ import (
 const (
 	// exchangePath is the analytics service's JWT-unauthenticated exchange route.
 	// The only credential is the raw key in the X-Api-Key header; the body is
-	// empty.
+	// empty. The service has it at the root of its host alone, also when the
+	// reads are behind a path of that host.
 	exchangePath = "/v1/auth/api-key/exchange"
 	// #nosec G101 -- the HEADER NAME carrying the credential, not a credential.
 	exchangeHeader = "X-Api-Key"
@@ -72,7 +74,8 @@ func (e *ExchangeRateLimitedError) Error() string {
 // concurrent reads never stampede the exchange endpoint — blocked callers
 // reuse the token minted by the caller that held the lock.
 type TokenSource struct {
-	baseURL    string
+	// root is the scheme and the host of the base URL, without its path.
+	root       string
 	apiKey     string
 	httpClient *http.Client
 
@@ -89,13 +92,14 @@ type TokenSource struct {
 // base (no trailing slash); apiKey is the secret exchanged for tokens.
 // httpClient may be nil, in which case http.DefaultClient is used.
 func NewTokenSource(baseURL, apiKey string, httpClient *http.Client) *TokenSource {
-	if httpClient == nil {
-		httpClient = http.DefaultClient
+	root := strings.TrimRight(baseURL, "/")
+	if address, err := url.Parse(root); err == nil && address.Host != "" {
+		root = address.Scheme + "://" + address.Host
 	}
 	return &TokenSource{
-		baseURL:    strings.TrimRight(baseURL, "/"),
+		root:       root,
 		apiKey:     apiKey,
-		httpClient: httpClient,
+		httpClient: withoutRedirects(httpClient),
 		now:        time.Now,
 	}
 }
@@ -172,7 +176,7 @@ func (s *TokenSource) exchangeLocked(ctx context.Context) (string, error) {
 		return "", &ExchangeRateLimitedError{RetryAfter: ceilSeconds(s.cooldownUntil.Sub(now))}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.baseURL+exchangePath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.root+exchangePath, nil)
 	if err != nil {
 		return "", fmt.Errorf("build api key exchange request: %w", err)
 	}
@@ -184,6 +188,9 @@ func (s *TokenSource) exchangeLocked(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("call api key exchange: %w", err)
 	}
 	defer resp.Body.Close()
+	if err := redirected(req, resp); err != nil {
+		return "", err
+	}
 
 	switch resp.StatusCode {
 	case http.StatusOK:

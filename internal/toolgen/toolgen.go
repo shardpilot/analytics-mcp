@@ -9,17 +9,9 @@
 // anything else, so it can never silently emit a wrong tool surface.
 //
 // Roster formula (the contract): every GET route from both specs MINUS every
-// root in excludedPathRoots — debug surfaces and observed-event raw samples
-// (raw payloads do not flow through the agent surface), the api-key management
-// and auth surfaces, tenant configuration, and the console-only subtrees the analytics service
-// api-key surface gate refuses: saved-analyses, identity-spine, query/crashes
-// and query/steam-funnel — the chart-note reads its service layer refuses to an
-// api-key principal, and MINUS */csv export variants (the analytics client
-// is JSON-only — see excludedPathSuffixes). Non-GET methods are the write
-// surface and are ignored by design.
-//
-// This paragraph names the LIST, not its members, deliberately: it enumerated
-// four of them until 2026-08-22 and went stale twice in one change.
+// root in excludedPathRoots, and MINUS */csv export variants (the analytics
+// client is JSON-only — see excludedPathSuffixes). Non-GET methods are the
+// write surface and are ignored by design.
 package toolgen
 
 import (
@@ -128,97 +120,37 @@ var DefaultOverrides = map[string]string{
 	"GET /v1/analytics/tracking-plan/activity":                    "get_tracking_plan_activity",
 }
 
-// DefaultEmptyValueParams marks the exact query parameters whose vendored-spec
-// descriptions define EXPLICIT-EMPTY semantics distinct from omission, keyed by
+// DefaultEmptyValueParams marks the query parameters whose description in the
+// spec gives an explicit empty value a meaning of its own, keyed by
 // "METHOD path" like DefaultOverrides. The generic handler forwards a
-// caller-provided empty value as name= ONLY for parameters marked here; every
-// other parameter treats an explicit empty as omitted (the historical rule),
-// because forwarding name= where the spec gives it no meaning turns "no filter"
-// into an upstream validation error (e.g. the segmentation/funnel/retention
-// source enum client|server|backend).
+// caller-provided empty value as name= ONLY for parameters marked here. Every
+// other parameter treats an explicit empty as omitted, because forwarding
+// name= where the spec gives it no meaning turns "no filter" into an upstream
+// validation error (e.g. the segmentation/funnel/retention source enum
+// client|server|backend).
 //
-// Current entries: the crash routes' component-slug source filter —
-// "An explicit empty value scopes to the bare-app component; omit for no
-// source filter."
-//
-// The map is EMPTY as of 2026-08-22: every entry keyed a crash route, and those
-// routes left the roster (excludedPathRoots). The examples above describe the
-// semantics a future entry would encode, not entries that exist.
-//
-// Like DefaultOverrides, the map is validated against the generated roster: an
-// entry naming a route or parameter that does not exist fails generation
-// (stale-marker protection), and marking a path or scope-trio parameter is
-// rejected outright — path params are required non-empty, and on the scope
-// trio "" selects the default-scope fallback and is never sent empty.
-//
-// EMPTY since 2026-08-22: every entry keyed the crash query routes, which are
-// now excluded wholesale (see excludedPathRoots). The map stays because its
-// stale-marker protection is what caught the coupling — adding the denylist
-// root alone left these three keys matching no generated route, and generation
-// failed rather than silently dropping a forwarding rule for tools that no
-// longer exist. That is the behaviour to preserve, not the entries.
+// No route of the present specs needs an entry. Like DefaultOverrides, the map
+// is validated against the generated roster: an entry naming a route or
+// parameter that does not exist fails generation, and marking a path or
+// scope-trio parameter is rejected outright — path params are required
+// non-empty, and on the scope trio "" selects the default-scope fallback and is
+// never sent empty.
 var DefaultEmptyValueParams = map[string][]string{}
 
-// excludedPathRoots are route families that must never become tools: debug
-// surfaces, the analytics API-key management surface, the auth surface, the
-// observed-event raw samples, the saved-analyses subtree, the identity-spine
-// subtree, the crash and steam-funnel query subtrees, the chart-note reads, and
-// tenant truth-source configuration. Matching is a
-// TRUE prefix glob (the documented `*` form): a denylist fails safe, so even
-// an unexpected sibling like /v1/analytics/api-keysFOO stays excluded.
+// excludedPathRoots are route families that never become tools: debug surfaces
+// and raw event samples, key management and authentication, tenant
+// configuration, internal operations, and the reads that need a person signed in
+// to the Console. This server authenticates with an analytics key, so a tool for
+// one of those reads could only fail, and an agent takes such a refusal for a
+// problem that it might solve. Matching is a TRUE prefix glob (the documented
+// `*` form): a denylist fails safe, so even an unexpected sibling like
+// /v1/analytics/api-keysFOO stays excluded, and so does every route that a later
+// spec adds under a root.
 //
-// observed-events/samples is excluded by the same posture that excludes
-// /v1/analytics/debug/*: both return raw, attacker-controlled, schema-less
-// event payloads, and raw payloads do not flow through the agent surface. The
-// observed-events INBOX route stays in the roster — an agent can see observed
-// names, counts, and inferred types to reason about the tracking plan; it
-// cannot pull the payload bodies through a long-lived agent credential.
-//
-// saved-analyses is excluded by an auth-boundary posture rather than a
-// payload one: the subtree is session/JWT (console) authentication only.
-// Its spec text carves exchanged api-key tokens and this toolgen out of the
-// whole subtree (api-key or MCP exposure of saved
-// definitions is a v1 non-goal), so a generated tool could never
-// authenticate; excluding the root keeps the roster honest and covers any
-// future subroute fail-safe.
-//
-// query/crashes is excluded on the same auth boundary, and for the same reason
-// spelled out for identity-spine below. The analytics service's api-key surface
-// gate carves the prefix OUT — "crash serving is console (user-JWT)
-// territory — diagnostic crash data is not part of the agent/api-key read
-// surface" — and re-admits it through exactly one door,
-// s2sServiceCrashSurfaceAllowed, whose first condition is
-// `principal.AuthnMode != S2SReadTokenAuthnMode`. This server exchanges an
-// api-key (APIKeyTokenAuthnMode), so it fails that check BEFORE scopes are
-// consulted: no grant reaches it. Until this entry existed the roster
-// advertised FOUR crash tools — get_runtime_crashes, get_runtime_crash_groups,
-// get_runtime_crash_health and get_runtime_crash_timeseries — all of which
-// returned 403 (the roster went 41 -> 37). A 403 is worse
-// than absence, because the agent reads it as a permission problem it might
-// solve and spends turns retrying rather than reporting the capability as
-// unavailable. The root form covers the whole subtree, including routes a
-// later re-vendor adds under it.
-//
-// query/steam-funnel is excluded on the same auth boundary, and its exclusion
-// was OWED rather than discretionary: the analytics service's carve-out comment
-// says in as many words that "the analytics-mcp toolgen roster must carry the
-// paired exclusion before any re-vendor ingests an OpenAPI with these paths
-// (the saved-analyses precedent)". It did not, and get_runtime_steam_funnel
-// shipped as a second always-403 tool alongside the crash four — found on
-// 2026-08-22 by enumerating the gate rather than the reported symptom.
-//
-// It is also the carve-out that matters most to mirror: the upstream design puts this
-// route's RBAC action in the READ family, so the surface gate is the ONLY
-// console-auth enforcement on it. A roster entry here is not merely useless,
-// it advertises a console-only aggregate as an agent capability.
-//
-// identity-spine is excluded on the same auth boundary. Its Link Forge read is
-// gated on `manage_identity_spine`, which the spec classifies as a WRITE action
-// held by project admins and explicitly denied to api-key principals — "which
-// are additionally excluded structurally by the api-key surface gate". This
-// server IS an api-key principal (internal/analytics/tokensource.go exchanges
-// the configured key), so requests from the tool would fail authorization.
-// The exclusion covers the entire write-classified subtree.
+// observed-events/samples and debug return raw event payloads, which do not
+// flow through the agent surface. The observed-events INBOX route stays in the
+// roster: an agent can see observed names, counts, and inferred types to reason
+// about the tracking plan, and it cannot pull the payloads.
 var excludedPathRoots = []string{
 	"/internal",
 	"/v1/analytics/debug",
@@ -230,8 +162,7 @@ var excludedPathRoots = []string{
 	"/v1/analytics/identity-spine",
 	"/v1/analytics/query/crashes",
 	"/v1/analytics/query/overview-calendar",
-	// Test sessions require a code. Claim review requires a human session.
-	"/v1/analytics/query/attribution-test-signals",
+	// Claim review requires a human session.
 	"/v1/analytics/attribution/claim-review",
 	// Findings are sentences for signed-in members. A key gets 403 and reads the facts.
 	"/v1/analytics/findings",
@@ -241,12 +172,7 @@ var excludedPathRoots = []string{
 	"/v1/analytics/shared-definitions",
 	"/v1/analytics/shared-operations",
 	"/v1/analytics/apps/{app_id}/studio-briefs",
-	// The chart-note reads pass the api-key surface gate, but the analytics service's
-	// service layer refuses every api-key principal there: requireAnnotationCaller
-	// (internal/metadata/authorized_service.go) returns 403 "a console account is
-	// required" when principal.APIKeyID is set, for GET annotations/{id},
-	// annotations/hidden and context-events alike. Every tool under them could
-	// only 403. The root form covers later note reads, which share the check.
+	// The chart-note reads need a console account.
 	"/v1/analytics/annotations",
 	"/v1/analytics/context-events",
 }

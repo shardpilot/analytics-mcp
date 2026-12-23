@@ -7,15 +7,18 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	// EnvAnalyticsBaseURL serves the authentication exchange and the read API.
+	// EnvAnalyticsBaseURL is the address of the read API. The key is exchanged at
+	// the root of its host. Plain http is refused unless the host is this machine.
 	EnvAnalyticsBaseURL = "ANALYTICS_BASE_URL"
 	// EnvAnalyticsAPIKey is a secret, read-enabled key from Agent & keys.
 	// The server exchanges it for a short-lived bearer token.
@@ -119,14 +122,31 @@ func (c Config) validate() error {
 	// Parse rather than prefix-check so a malformed value with no host (e.g.
 	// "https://") fails fast here instead of on every later tool call.
 	parsed, err := url.Parse(c.AnalyticsBaseURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
 		return fmt.Errorf("%s must be an http(s) URL with a host", EnvAnalyticsBaseURL)
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return fmt.Errorf("%s must have no credentials, query or fragment", EnvAnalyticsBaseURL)
+	}
+	if parsed.Scheme == "http" && !isThisMachine(parsed.Hostname()) {
+		return fmt.Errorf("%s: refusing plain http to %s: the key would be sent unencrypted; use https (http is allowed only to this machine)", EnvAnalyticsBaseURL, parsed.Host)
 	}
 	if c.APIKey == "" {
 		// Deliberately reports only the variable name, never any partial value.
 		return fmt.Errorf("%s is required", EnvAnalyticsAPIKey)
 	}
 	return nil
+}
+
+// isThisMachine reports whether host is a loopback address, or a name that leads
+// to nothing else. A name with a dot is not asked for: somebody else may answer,
+// and answer otherwise the next time.
+func isThisMachine(host string) bool {
+	if strings.Contains(host, ".") && net.ParseIP(host) == nil {
+		return false
+	}
+	addresses, err := net.LookupIP(host)
+	return err == nil && len(addresses) > 0 && !slices.ContainsFunc(addresses, func(ip net.IP) bool { return !ip.IsLoopback() })
 }
 
 func firstNonEmpty(value, fallback string) string {

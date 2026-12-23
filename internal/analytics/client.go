@@ -54,18 +54,40 @@ type Client struct {
 // much of a success body Get reads into memory ; zero or negative
 // falls back to config.DefaultMaxResponseBytes.
 func NewClient(baseURL string, tokens TokenProvider, httpClient *http.Client, maxResponseBytes int64) *Client {
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
 	if maxResponseBytes <= 0 {
 		maxResponseBytes = config.DefaultMaxResponseBytes
 	}
 	return &Client{
 		baseURL:          strings.TrimRight(baseURL, "/"),
 		tokens:           tokens,
-		httpClient:       httpClient,
+		httpClient:       withoutRedirects(httpClient),
 		maxResponseBytes: maxResponseBytes,
 	}
+}
+
+// withoutRedirects returns a copy of client that hands a redirect back in place
+// of following it. Go takes X-Api-Key along to any host that a redirect names,
+// and Authorization to the same host whatever the port or the scheme, so
+// following one could carry the key or a token to a listener that nobody named.
+// The rule is set here and not by the caller, so nobody can leave it out.
+func withoutRedirects(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	own := *client
+	own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &own
+}
+
+// redirected is the error of an answer that is a redirect. It says what to
+// change and does not repeat the target, which is not ours.
+func redirected(req *http.Request, resp *http.Response) error {
+	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		return nil
+	}
+	return fmt.Errorf(
+		"%s answered %s %s with a redirect (HTTP %d); redirects are not followed, so the key goes only to the host in %s: set it to the address of the analytics API itself",
+		req.URL.Host, req.Method, req.URL.EscapedPath(), resp.StatusCode, config.EnvAnalyticsBaseURL)
 }
 
 // APIError is a mapped Analytics API error response. The original HTTP status
@@ -182,6 +204,10 @@ func (c *Client) doGet(ctx context.Context, endpoint, token string) (*http.Respo
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("call analytics API: %w", err)
+	}
+	if err := redirected(req, resp); err != nil {
+		_ = resp.Body.Close()
+		return nil, err
 	}
 	return resp, nil
 }

@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.3.0
+
+- The server works with the public address of the Analytics API. Set
+  `ANALYTICS_BASE_URL` to `https://app.shardpilot.com/api/analytics`. Earlier
+  versions exchanged the key behind that path, where every key is refused.
+- A redirect is an error now, and so is plain `http://` to any host but your own
+  machine, so the key goes only to the host that you set, and never unencrypted
+  over a network.
+- Read ShardPilot analytics through 52 MCP tools. The seven new ones:
+  - `get_game_standard` checks which of the ten things that every game sends
+    arrive from yours, what to repair, and which events of your own only look
+    like one. An agent that connects a game can call it after every build.
+  - `get_campaign_advice` says for each paid campaign of the last 14 days
+    whether to stop or to keep it, or how many players are still missing for an
+    answer.
+  - `get_link_results` reads what each of your Google Play links brought: opens,
+    new players and who came back.
+  - `get_starts` reads how often your game was started and how many starts were
+    played.
+  - `get_levels` reads how far players get through the levels: who started, who
+    won, who left, and where they stop.
+  - `get_test_installs` lists the newest installs of your test builds with what
+    Google Play said about their source.
+  - `get_attribution_sources` reads when Google Play and the Google Ads costs
+    were heard last.
+- `get_acquisition_report` no longer takes `replay_click_days` and
+  `replay_view_hours`: the service refuses both. Leave them out of your calls.
+  The other tools of v0.2.0 keep their names and inputs.
+- `analytics-mcp help` and `analytics-mcp version` answer without any setting.
+  A server that `go install` built tells its client the installed version; before
+  it said `dev`.
+
 ## v0.2.0
 
 - Read ShardPilot analytics through 45 MCP tools. The seven new ones:
