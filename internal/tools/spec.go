@@ -52,6 +52,8 @@ type ParamSpec struct {
 	Description string
 	// Enum lists the allowed values for enum-constrained string parameters.
 	Enum []string
+	// IntEnum lists the allowed values for enum-constrained integer parameters.
+	IntEnum []int
 	// ForwardExplicitEmpty marks the few query parameters whose vendored-spec
 	// descriptions give an EXPLICITLY PROVIDED empty value distinct semantics
 	// from omission (the crash routes' source="" scopes to the bare-app

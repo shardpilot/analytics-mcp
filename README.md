@@ -5,10 +5,10 @@ over stdin and stdout and sends logs to stderr.
 
 ## Install and run your first query
 
-1. With Go 1.27.4 or later, install the server from the tagged Go module.
+1. With Go 1.27.5 or later, install the server from the tagged Go module.
 
    ```sh
-   go install github.com/shardpilot/analytics-mcp/cmd/analytics-mcp@v0.1.0
+   go install github.com/shardpilot/analytics-mcp/cmd/analytics-mcp@v0.2.0
    ```
 
 2. In the ShardPilot console, open **Agent & keys** and create a key with

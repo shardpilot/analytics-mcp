@@ -5,22 +5,21 @@ openapi: 3.1.0
 paths:
     /v1/analytics/available-packs:
         get:
-            description: 'Returns the UNGATED full pack roster — the enablement-INDEPENDENT listing of every registry PRODUCT pack the project-template picker and the custom constructor read. It is the deliberate sibling of the GATED pack-catalog: where /v1/analytics/pack-catalog returns ONLY the packs a project has ENABLED — so a constructor could never discover a DISABLED pack to turn it on — this view returns the FULL roster so the configurator can render every selectable pack with a toggle. It has TWO explicit modes, differing ONLY in whether the per-project enabled flag is computed: SCOPE-FREE mode (project CREATION — the template picker): call WITHOUT any project scope (omit app_id and environment_id). There is no project yet to join against, so each pack''s enabled_for_this_scope is OMITTED — a pure roster of every selectable pack for a project that does not exist yet. SCOPED mode (editing an EXISTING project — the constructor): supply workspace_id + app_id + environment_id together. Each pack carries enabled_for_this_scope computed by joining the roster against the project''s enabled-pack set, so the constructor''s toggles reflect that project''s current selection (a non-game app shows the game pack present but enabled_for_this_scope=false). The scope trio is OPTIONAL but all-or-nothing: supplying app_id or environment_id without the full coherent (workspace_id, app_id, environment_id) scope is rejected with 400 (an incoherent half-scope cannot resolve a project''s enablement).'
             operationId: getAvailablePacks
             parameters:
-                - description: The workspace of the existing project (SCOPED mode). Omit in SCOPE-FREE mode (project creation). Required together with app_id and environment_id when any project-scope field is supplied.
+                - description: Workspace ID; omit all 3 scope fields for unscoped list, or set any to use default scope.
                   in: query
                   name: workspace_id
                   required: false
                   schema:
                     type: string
-                - description: The existing project / app id (SCOPED mode) — its presence selects scoped mode and the per-project enabled flag is computed. Omit in SCOPE-FREE mode (project creation).
+                - description: App ID; omit all 3 scope fields for unscoped list, or set any to compute enabled status.
                   in: query
                   name: app_id
                   required: false
                   schema:
                     type: string
-                - description: The environment of the existing project (SCOPED mode). Required together with workspace_id and app_id when any project-scope field is supplied.
+                - description: Environment ID; omit all 3 scope fields for unscoped list, or set any to use default scope.
                   in: query
                   name: environment_id
                   required: false
@@ -29,25 +28,24 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read the UNGATED full roster of selectable product packs (with an optional per-project enabled flag)
+            summary: List all selectable analytics packs, including disabled ones. Pass scope for enabled status, or omit all three scope fields for the unscoped list; use list_pack_catalog for enabled metrics. Read-only.
     /v1/analytics/pack-catalog:
         get:
-            description: 'Returns the PURE registry projection that advertises the generic-engine catalog: every NON-bespoke pack fact, grouped by pack, with each fact''s measures + dimensions and the presentation hints (section / chart_type / default_breakdown) the explorer renders against. The bespoke universal facts (monetization / app_session) are EXCLUDED — they keep their hand-written endpoints and are not served by the generic pack-metric engine — as is the "core" pack (universal infra facts, not a product-facing pack). Each measure''s metric_key is what the caller passes to /v1/analytics/query/pack-metric. The response additionally carries core_sections — the ALWAYS-ON console /explore rail core sections (engagement, monetization) projected from the bespoke universal facts'' presentation hints — which, unlike packs, is never gated by the enabled-pack set.'
             operationId: getRuntimePackCatalog
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
@@ -56,41 +54,135 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read the registry-projected catalog of non-bespoke pack facts (measures + dimensions) advertised by the generic engine
-    /v1/analytics/query/ad_revenue:
+            summary: List enabled analytics packs, metric keys, compatible aggregations, and dimensions for this app environment. Call before query_pack_metric to get valid keys. Read-only.
+    /v1/analytics/query/acquisition:
         get:
-            description: 'Returns the two "computable now" blended-economics surfaces for one app environment, with the modeled ad component ALWAYS labeled and NEVER merged into the trusted plane: (1) blended ARPDAU = the canonical DAILY-AVERAGE ARPDAU (the mean over active-user days of (daily revenue in the reporting currency / that day''s active users), counting zero-revenue active days as 0 — the SAME definition as the monetization endpoint, NOT a period total / active-user-days), with the daily numerator = IAP trusted revenue + ad MODELED revenue, both in the reporting currency, served alongside the UNCHANGED trusted (IAP-only) daily-average ARPDAU; and (2) the all-spend total revenue-to-spend efficiency ratio at a rolling 7/30/90d window. Ad revenue is MODELED and dedups on the IMPRESSION identity (not the transport event_id): the read folds version-aware before summing and QUARANTINES a restatement (a changed (revenue_micros, currency) tuple), surfaced in coverage. FX-to-EUR is a read-layer step: with no FX-rate source only EUR-native revenue is resolvable, so non-EUR revenue — BOTH ad impressions AND trusted IAP — is WITHHELD (coverage.non_eur_withheld / withheld_currencies), never summed as EUR. The all-spend efficiency ratio''s denominator (total spend) comes from synchronized spend: efficiency.ratio is COMPUTED (blended ÷ total spend, from raw micros) on EUR-native spend (spend_status="computed"), WITHHELD ("withheld_pending_fx") when EITHER spend OR the revenue numerator is non-EUR pending FX, or null ("no_spend_data") when no spend is synced — never fabricated. REPORTING CURRENCY: every folded monetary field is denominated in the workspace''s REPORTING CURRENCY, applied SERVER-SIDE and self-described by the response (`reporting_currency`, `fx_basis`, and — once rates exist — `fx_rate_sources`/`fx_max_rate_age_days`). The reporting currency defaults to EUR. Revenue/spend not natively denominated in the reporting currency is WITHHELD until an FX-rate source lands — the fold target generalized, the withhold-until-resolved discipline unchanged. The legacy *_eur response keys are populated ONLY while the resolved currency is EUR (same values as the currency-neutral keys) and OMITTED otherwise — an EUR-named key carrying non-EUR sums would be a lie; read the neutral keys + `reporting_currency`. Read-only, scoped by workspace_id/app_id/environment_id. Raw actor identifiers, raw props, payloads, SQL, and mutation behavior are not exposed. generated_at is always the response time.'
-            operationId: getRuntimeAdRevenue
+            operationId: getAcquisitionReport
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Rolling lookback window for the blended figures and the all-spend efficiency ratio. The efficiency ratio is rolling-window only.
+                - description: First account date (YYYY-MM-DD, inclusive).
+                  in: query
+                  name: from_day
+                  required: true
+                  schema:
+                    type: string
+                - description: End account date (YYYY-MM-DD, exclusive; 1-31 days).
+                  in: query
+                  name: through_day
+                  required: true
+                  schema:
+                    type: string
+                - description: Revenue horizon in UTC days from install (1, 7, or 30; default 7).
+                  in: query
+                  name: horizon_days
+                  required: false
+                  schema:
+                    default: 7
+                    enum:
+                        - 1
+                        - 7
+                        - 30
+                    type: integer
+                - description: 'Reporting level: campaign (default), ad, or creative.'
+                  in: query
+                  name: grain
+                  required: false
+                  schema:
+                    default: campaign
+                    enum:
+                        - campaign
+                        - ad
+                        - creative
+                    type: string
+                - description: Optional alternative click window (pair with replay_view_hours at campaign grain). Allowed values range from 1 to 30 inclusive.
+                  in: query
+                  name: replay_click_days
+                  required: false
+                  schema:
+                    maximum: 30
+                    minimum: 1
+                    type: integer
+                - description: Optional alternative view window (pair with replay_click_days at campaign grain). Allowed values range from 1 to 24 inclusive.
+                  in: query
+                  name: replay_view_hours
+                  required: false
+                  schema:
+                    maximum: 24
+                    minimum: 1
+                    type: integer
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Read daily installs, revenue, ad spend, and ROAS/CPI by campaign, ad, or creative. If coverage hides a ratio, say so; never infer or report 0. Spans 1-31 account dates. Read-only.
+    /v1/analytics/query/ad_revenue:
+        get:
+            operationId: getRuntimeAdRevenue
+            parameters:
+                - description: Workspace ID; default scope if omitted.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: App ID; default scope if omitted.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Environment ID; default scope if omitted.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                  in: query
+                  name: filters
+                  required: false
+                  schema:
+                    type: string
+                - description: Rolling lookback window (7d, 30d, or 90d; default 30d).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 30d
                     enum:
                         - 7d
                         - 30d
                         - 90d
                     type: string
-                - description: OPTIONAL VALIDATED ECHO of the workspace's reporting currency. Omit it (recommended) to receive the workspace's resolved currency; a provided value that does not match the resolved currency is rejected (400, field `currency`, code `mismatch`) — never silently honored. Omit this parameter if reporting currency selection is unavailable.
+                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                  in: query
+                  name: from
+                  required: false
+                  schema:
+                    type: string
+                - description: Range end (RFC3339 exclusive; with from).
+                  in: query
+                  name: to
+                  required: false
+                  schema:
+                    type: string
+                - description: Optional echo of workspace reporting currency; omit to use default (mismatches 400).
                   in: query
                   name: currency
                   required: false
@@ -99,108 +191,120 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read blended (IAP + MODELED ad) ARPDAU and the all-spend efficiency ratio for one app environment
+            summary: Read blended ARPDAU (IAP + modeled ad revenue) and all-spend efficiency ratio. Modeled ad revenue is always separate from verified IAP; efficiency uses rolling window only. Read-only.
     /v1/analytics/query/engagement:
         get:
-            description: 'A session is the set of events sharing a session_id; the fact rolls those events up into one logical row per (workspace_id, app_id, environment_id, actor_type, actor_id, session_id) using an AggregatingMergeTree. Per-session duration is dateDiff(''second'', session_start, session_end). Distinct-actor counts use a TYPED key — concat(if(actor_type=''user'',''user:'',''anon:''), actor_id) — so a user identity and an anonymous identity sharing a raw string never collide. The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports a preset window=24h|7d|30d OR an absolute from/to custom date range (the two are mutually exclusive; from/to override the preset window). It takes no breakdown, no currency, no event-name input, and no Segment selector — engagement is the single fact-defined session stream. It takes the event-dimension `filters`: a clause selects the sessions whose FIRST event carried the value, and every one of the five dimensions is subject to the parameter''s VALID FROM. Range model: active_users, sessions, sessions_per_user, avg_session_duration_seconds, avg_events_per_session, dau_avg, and the daily active_users_over_time series are all computed over the SAME analysed range. wau and mau are the conventional FIXED trailing 7-day and 30-day windows ending at the analysed range''s end (the standard product-analytics definition), so stickiness = dau_avg / mau is meaningful for any window; for the 30d preset, mau coincides with the analysed range. Raw actor identifiers, raw props/context values, raw payloads, SQL, saved definitions, result caches, and mutation behavior are not exposed. generated_at is always the response time.'
             operationId: getRuntimeEngagement
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Preset relative lookback window ending at the current time. Used when from and to are both absent. When both from and to are provided they override this preset window and it is ignored.
+                - description: Lookback preset (ignored with from/to).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 30d
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ISO-8601 / RFC3339 start of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with to; from must be strictly before to and the range must not span more than 366 days (a scan/result-size sanity bound).
+                - description: Range start (RFC3339 inclusive; with to, max 366d).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ISO-8601 / RFC3339 end (exclusive) of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with from; the range must not span more than 366 days.
+                - description: Range end (RFC3339 exclusive; with from).
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: 'Optional filter over the event-grain dimensions, in the same grammar as the pack-metric `filters` parameter: `dimension:op:value[,value][|dimension:op:value…]`, for example `country:in:US,CA|platform:not_in:ios`. At most 5 clauses, at most 512 bytes, one clause per dimension, op exactly `in` or `not_in`, at most 50 values per clause and 96 bytes per value; a value containing `:` or a `;` anywhere is rejected rather than escaped. Dimension keys and ops are case-folded; values are preserved verbatim. The base dimensions are a CLOSED list: `country`, `platform`, `os_version`, `app_version`, `release_version`, and `build_id`, which only the crash reads carry. Retention and retention-grid select actors by their cohort-start event; funnel selects actors by their first step-1 event in the analysed window. Later activity of a selected actor counts even when its dimension value changes. Attribution follows event time, then event ID, then filtered dimensions in the closed list''s order; a breakdown shares that entry event. Other event-grain readers apply the predicate to their event rows (for monetization, all eleven sub-queries across both sources). Combine with the Segment selector for an audience. Applied clauses are echoed in response `query.filters`. When such a read is served instead by the canonical-event projection (a per-surface deployment flag) it accepts the same five, but that projection carries `os_version` only going forward (see VALID FROM below). • event-segmentation — the same five. Its own scan reads the canonical-event projection in every mode, so `os_version` is always subject to VALID FROM here. • monetization — the same five. One monetization response mixes the deduped monetization fact with the raw event log; the fact carries `os_version` and `release_version` only going forward, so a clause on either is subject to VALID FROM, and every one of the response''s sub-queries is taken over the same days. A session''s value is its FIRST event''s, so a filtered engagement read counts sessions whose first event carried the value, not events. • crashes (groups, occurrences, timeseries) — `platform`, `os_version`, `app_version`, `build_id`. It also carries `os_name`, which this parameter''s closed list does not include. `build_id` is the app build the crash came from, as the SDK reported it; no other operation''s source carries it, so every other operation refuses it. A dimension outside the operation''s set is refused with code "unsupported", naming the source that serves the read and the dimensions it does accept — never silently dropped, because dropping a clause widens a result that says it is filtered. VALID FROM. A column a table gained after its creation, with no backfill, holds the empty string on every older row, so a filter on it would undercount the older days (`in`) or overcount them (`not_in`) without saying so. Such a column is therefore filterable only from its valid-from day: the first UTC midnight at least 24 hours after the instant this environment recorded as the start of carrying it (the margin covers the rollout of the code that fills the column, which follows the schema change). Each echoed clause on such a column carries that day in `valid_from`. A read whose range ends on or before it is refused with code "before_valid_from", naming the column and the date. A read whose range starts before it is taken, in every number it returns, from that day on, and its `query.filtered_from` says so; on engagement that includes the trailing WAU and MAU windows. If the record of when a column became carried cannot be read, the read answers 503 and may be retried; if it was read and holds no record for the column, a clause on it is refused with code "unsupported", as a column the table does not carry would be.'
+                - description: Filters sessions by their first event; later events in a selected session still count (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
+                  required: false
+                  schema:
+                    type: string
+                - description: Saved segment ID (not with segment_key).
+                  in: query
+                  name: segment_id
+                  required: false
+                  schema:
+                    type: string
+                - description: Saved segment key (not with segment_id).
+                  in: query
+                  name: segment_key
                   required: false
                   schema:
                     type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read engagement / session KPIs (DAU/WAU/MAU/stickiness/sessions/session-length) for one app environment
+            summary: Read DAU, WAU, MAU, stickiness, sessions, and playtime KPIs with daily series. Active users count distinct actors with sessions in the window. Read-only.
     /v1/analytics/query/event-segmentation:
         get:
-            description: The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports only the safe breakdown dimensions none, event_name, source, platform, country, app_version, release_version, experiment_key, experiment_variant, and prop:<key>. prop:<key> requires event_name and resolves the key through active event-scope Tracking Plan property metadata with safe PII, low/medium cardinality, and scalar string/number/boolean type. Missing or unsupported property values stay in the event totals and bucket as "unknown"; unlike property-distribution, Event Segmentation does not filter those events out. experiment_variant values are emitted as experiment:variant composites, with missing variants bucketed as experiment:unknown and bare variant_key values without experiment_key bucketed as unknown. Both Segment selector fields omitted preserves unfiltered Event Segmentation; both provided is a validation error.
             operationId: getEventSegmentation
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Preset relative lookback window ending at the current time. Used when from and to are both absent. When both from and to are provided they override this preset window and it is ignored.
+                - description: Lookback preset (ignored with from/to).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 24h
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ISO-8601 / RFC3339 start of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with to; from must be strictly before to and the range must not span more than 366 buckets at the resolved interval (a scan/result-size sanity bound — ~366 days at day granularity, ~366 hours at hour). The full set of time buckets is always returned for the selected dimensions; limit caps dimension cardinality, not buckets.
+                - description: Range start (RFC3339 inclusive; with to, max 366 buckets).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ISO-8601 / RFC3339 end (exclusive) of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with from; the range must not span more than 366 buckets at the resolved interval (~366 days daily, ~366 hours hourly).
+                - description: Range end (RFC3339 exclusive; with from).
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: Bucket interval. When omitted, the server defaults to hour for window=24h and day for window=7d or window=30d; for a custom from/to range it defaults to hour when the span is 2 days or less and day otherwise.
+                - description: 'Bucket size (hour or day). Default: hour for 24h or <=2d custom, else day.'
                   in: query
                   name: interval
                   required: false
@@ -209,13 +313,13 @@ paths:
                         - hour
                         - day
                     type: string
-                - description: ""
+                - description: Exact event name filter.
                   in: query
                   name: event_name
                   required: false
                   schema:
                     type: string
-                - description: ""
+                - description: Event source filter.
                   in: query
                   name: source
                   required: false
@@ -225,31 +329,34 @@ paths:
                         - server
                         - backend
                     type: string
-                - description: Built-in breakdown key or prop:<key> for a safe top-level event property. prop:<key> requires event_name so the property metadata can be resolved for that event.
+                - description: Dimension (country, platform, event_name, app_version, etc.) or prop:<key> (needs event_name).
                   in: query
                   name: breakdown
                   required: false
                   schema:
                     type: string
-                - description: Caps the number of breakdown dimension VALUES returned (the top-N by total events over the whole range). The full set of time buckets is returned for those dimensions, so the time series is always complete for any window or custom range. For breakdown=none there is a single dimension value, so all buckets are always returned.
+                - description: Max top-N breakdown values. Allowed values range from 1 to 200 inclusive. The default is 100.
                   in: query
                   name: limit
                   required: false
                   schema:
+                    default: 100
+                    maximum: 200
+                    minimum: 1
                     type: integer
-                - description: Optional Segment definition metadata identifier. Provide segment_id or segment_key, not both. Omit both for unfiltered Event Segmentation.
+                - description: Saved segment ID (not with segment_key).
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Optional lowercase Segment definition metadata key. Provide segment_id or segment_key, not both. Omit both for unfiltered Event Segmentation.
+                - description: Saved segment key (not with segment_id).
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: 'Optional filter over the event-grain dimensions, in the same grammar as the pack-metric `filters` parameter: `dimension:op:value[,value][|dimension:op:value…]`, for example `country:in:US,CA|platform:not_in:ios`. At most 5 clauses, at most 512 bytes, one clause per dimension, op exactly `in` or `not_in`, at most 50 values per clause and 96 bytes per value; a value containing `:` or a `;` anywhere is rejected rather than escaped. Dimension keys and ops are case-folded; values are preserved verbatim. The base dimensions are a CLOSED list: `country`, `platform`, `os_version`, `app_version`, `release_version`, and `build_id`, which only the crash reads carry. Retention and retention-grid select actors by their cohort-start event; funnel selects actors by their first step-1 event in the analysed window. Later activity of a selected actor counts even when its dimension value changes. Attribution follows event time, then event ID, then filtered dimensions in the closed list''s order; a breakdown shares that entry event. Other event-grain readers apply the predicate to their event rows (for monetization, all eleven sub-queries across both sources). Combine with the Segment selector for an audience. Applied clauses are echoed in response `query.filters`. When such a read is served instead by the canonical-event projection (a per-surface deployment flag) it accepts the same five, but that projection carries `os_version` only going forward (see VALID FROM below). • event-segmentation — the same five. Its own scan reads the canonical-event projection in every mode, so `os_version` is always subject to VALID FROM here. • monetization — the same five. One monetization response mixes the deduped monetization fact with the raw event log; the fact carries `os_version` and `release_version` only going forward, so a clause on either is subject to VALID FROM, and every one of the response''s sub-queries is taken over the same days. A session''s value is its FIRST event''s, so a filtered engagement read counts sessions whose first event carried the value, not events. • crashes (groups, occurrences, timeseries) — `platform`, `os_version`, `app_version`, `build_id`. It also carries `os_name`, which this parameter''s closed list does not include. `build_id` is the app build the crash came from, as the SDK reported it; no other operation''s source carries it, so every other operation refuses it. A dimension outside the operation''s set is refused with code "unsupported", naming the source that serves the read and the dimensions it does accept — never silently dropped, because dropping a clause widens a result that says it is filtered. VALID FROM. A column a table gained after its creation, with no backfill, holds the empty string on every older row, so a filter on it would undercount the older days (`in`) or overcount them (`not_in`) without saying so. Such a column is therefore filterable only from its valid-from day: the first UTC midnight at least 24 hours after the instant this environment recorded as the start of carrying it (the margin covers the rollout of the code that fills the column, which follows the schema change). Each echoed clause on such a column carries that day in `valid_from`. A read whose range ends on or before it is refused with code "before_valid_from", naming the column and the date. A read whose range starts before it is taken, in every number it returns, from that day on, and its `query.filtered_from` says so; on engagement that includes the trailing WAU and MAU windows. If the record of when a column became carried cannot be read, the read answers 503 and may be retried; if it was read and holds no record for the column, a clause on it is refused with code "unsupported", as a column the table does not carry would be.'
+                - description: Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -258,120 +365,149 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read Event Segmentation rows for one app environment
+            summary: Count events over time, optionally filtered or broken down by dimension or prop:<key>. prop:<key> requires event_name; limit caps top-N values, not time buckets. Read-only.
     /v1/analytics/query/fact-dimension-values:
         get:
-            description: 'The bounded distinct-values value-picker lookup: returns the top distinct values of ONE filterable pack-fact dimension over the deduplicated serving fact, for the segment/audience builder''s fact_dimension condition value sets — never a hardcoded enum, never an unbounded scan or sort. The endpoint is read-only and scoped by workspace_id, app_id, and environment_id. dimension_key must be a declared dimension of that fact (else 404) whose physical column TYPE derives as filterable: LowCardinality(String) or a bounded numeric (UInt8/UInt16/Int8/Int16/Bool/Enum8/Enum16). A known but plain-String, ID-like / high-cardinality dimension is REJECTED with a 400 validation error (code unsupported) — the same type-derived gate the segment condition validator and pack-catalog filterability advertisement use; this lookup is the defense-in-depth second layer. The scan honors the full fact-read contract before value aggregation: universal workspace/app/environment scope, the window preset (24h|7d|30d, the segment window vocabulary, default 7d), the descriptor''s base row filter, the empty-actor guard, and deduplication by event_id. Values are grouped, frequency-ordered (event_count DESC, value ASC), and capped by the server-clamped limit (1..100, default 25). An optional case-insensitive prefix narrows values for type-ahead; it is bound as a query parameter, never interpolated. A value the segment dimension-value validator would reject at save is never suggested and never counted: empty, padded (leading/trailing whitespace — saved conditions trim values before binding, so a padded suggestion could never match), oversized (>96 bytes), secret-shaped, identifier-shaped, SQL-like, and legacy/v2-shaped values are excluded rather than rewritten (one fence applied by BOTH the value list and the total_values aggregate) — every suggested value is directly usable in a fact_dimension condition''s values[] set. total_values carries the exact pre-limit distinct count (top N of M honesty). Counts are aggregates only. The read rides the standing read-lane budgets unchanged and charges one read unit. Raw actor/session identifiers, raw props/context objects, actor lists, arbitrary SQL, arbitrary column access, and stored results are not exposed; no results are cached or stored.'
             operationId: getRuntimeFactDimensionValues
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Registry fact family key (the segment condition's fact_family vocabulary, e.g. a pack fact family). Token-shaped, SQL-like, and legacy/v2-shaped values are rejected before resolution.
+                - description: Pack fact family key from list_pack_catalog.
                   in: query
                   name: fact_family
                   required: true
                   schema:
                     type: string
-                - description: Declared dimension key on the fact's descriptor (the segment condition's dimension_key vocabulary). Token-shaped, SQL-like, and legacy/v2-shaped values are rejected before resolution.
+                - description: Filterable dimension key on that fact family.
                   in: query
                   name: dimension_key
                   required: true
                   schema:
                     type: string
-                - description: Preset relative lookback window ending at the current time — the segment window vocabulary, so suggestions sample the same horizon a segment rule evaluates over.
+                - description: Lookback window preset.
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 7d
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: Optional case-insensitive value prefix for type-ahead narrowing. Bound as a query parameter, never interpolated. Token-shaped, SQL-like, and legacy/v2-shaped values are rejected.
+                - description: Case-insensitive prefix to narrow returned values.
                   in: query
                   name: prefix
                   required: false
                   schema:
                     type: string
-                - description: Server-clamped bounded value-list cap.
+                - description: Max rows. Allowed values range from 1 to 100 inclusive. The default is 25.
                   in: query
                   name: limit
                   required: false
                   schema:
+                    default: 25
+                    maximum: 100
+                    minimum: 1
                     type: integer
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read bounded distinct values of one filterable pack-fact dimension (value picker)
-    /v1/analytics/query/funnel:
+            summary: 'List values for a filterable dimension. Filter syntax: dim:op:v1,v2|... (in/not_in; pipe, no '';''; case-sensitive, no '':'' in values; <=5 clauses, 1/dim, <=50 vals/clause, <=96B/val, <=512B; pre-start returns before_valid_from or clamps to filtered_from). Read-only.'
+    /v1/analytics/query/first-days:
         get:
-            description: The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports only a bounded ordered comma-separated event-name step list. Both Segment selector fields omitted preserves unfiltered Funnel behavior; both provided is a validation error. Raw actor/session identifiers, actor lists, raw props/context values, raw payloads, SQL, saved funnel definitions, Segment-filtered Funnel result caches, and mutation behavior are not exposed.
-            operationId: getRuntimeFunnel
+            operationId: getRuntimeFirstDays
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Comma-separated ordered event names. Use 2 to 20 event names only, for example app.opened,app.feature_used,purchase.
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Read new players' first-24h progression steps and return rates automatically, without setup. Window adapts to app volume (up to 28d, 7d, or 1d). Read-only.
+    /v1/analytics/query/funnel:
+        get:
+            operationId: getRuntimeFunnel
+            parameters:
+                - description: Workspace ID; default scope if omitted.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: App ID; default scope if omitted.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Environment ID; default scope if omitted.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Comma-separated ordered event names (2 to 20, e.g. app.opened,tutorial_complete,purchase).
                   in: query
                   name: steps
                   required: true
                   schema:
                     type: string
-                - description: Preset relative analysed window ending at the current time. Used when from and to are both absent. When both from and to are provided they override this preset window and it is ignored.
+                - description: Lookback preset (ignored with from/to).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 24h
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ISO-8601 / RFC3339 start of an optional custom analysed range. When both from and to are provided they override the preset window and the funnel is computed over the absolute bounds [from, to). The conversion window (the maximum time between the first and last step) is set to the range duration (to - from), so an actor's steps may be spread across the whole range. Must be supplied together with to; from must be strictly before to and the range must not span more than 366 days (a scan sanity bound). Sub-millisecond precision is truncated to milliseconds.
+                - description: Range start (RFC3339 inclusive; with to, max 366d).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ISO-8601 / RFC3339 end (exclusive) of an optional custom analysed range. When both from and to are provided they override the preset window and the funnel is computed over the absolute bounds [from, to). Must be supplied together with from; the range must not span more than 366 days.
+                - description: Range end (RFC3339 exclusive; with from).
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: ""
+                - description: Event source filter.
                   in: query
                   name: source
                   required: false
@@ -381,31 +517,34 @@ paths:
                         - server
                         - backend
                     type: string
-                - description: Optional per-dimension series breakdown (when unavailable, any presence of breakdown or limit answers a validation error with code "disabled"). Built-in breakdown key or prop:<key> for a safe top-level event property resolved against the funnel's step-1 event. An actor's dimension value is attributed from their first step-1 event in the analysed window (attribution "step1_first_event"). "none" is equivalent to omitting the parameter.
+                - description: Breakdown dimension or prop:<key>.
                   in: query
                   name: breakdown
                   required: false
                   schema:
                     type: string
-                - description: Caps the number of breakdown dimension VALUES returned (the top-N by entry actor count, then dimension value ascending). Every step is returned for those dimensions, so each series is always a complete funnel; the breakdown metadata's total_dimensions discloses the pre-cap distinct value count. Only meaningful with an active breakdown — limit without breakdown is a validation error.
+                - description: Top-N breakdown series (1-200, default 100; requires breakdown).
                   in: query
                   name: limit
                   required: false
                   schema:
+                    default: 100
+                    maximum: 200
+                    minimum: 1
                     type: integer
-                - description: Optional Segment definition metadata identifier. Provide segment_id or segment_key, not both. Omit both for unfiltered Runtime Funnel.
+                - description: Saved segment ID (not with segment_key).
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Optional lowercase Segment definition metadata key. Provide segment_id or segment_key, not both. Omit both for unfiltered Runtime Funnel.
+                - description: Saved segment key (not with segment_id).
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: 'Optional filter over the event-grain dimensions, in the same grammar as the pack-metric `filters` parameter: `dimension:op:value[,value][|dimension:op:value…]`, for example `country:in:US,CA|platform:not_in:ios`. At most 5 clauses, at most 512 bytes, one clause per dimension, op exactly `in` or `not_in`, at most 50 values per clause and 96 bytes per value; a value containing `:` or a `;` anywhere is rejected rather than escaped. Dimension keys and ops are case-folded; values are preserved verbatim. The base dimensions are a CLOSED list: `country`, `platform`, `os_version`, `app_version`, `release_version`, and `build_id`, which only the crash reads carry. Retention and retention-grid select actors by their cohort-start event; funnel selects actors by their first step-1 event in the analysed window. Later activity of a selected actor counts even when its dimension value changes. Attribution follows event time, then event ID, then filtered dimensions in the closed list''s order; a breakdown shares that entry event. Other event-grain readers apply the predicate to their event rows (for monetization, all eleven sub-queries across both sources). Combine with the Segment selector for an audience. Applied clauses are echoed in response `query.filters`. When such a read is served instead by the canonical-event projection (a per-surface deployment flag) it accepts the same five, but that projection carries `os_version` only going forward (see VALID FROM below). • event-segmentation — the same five. Its own scan reads the canonical-event projection in every mode, so `os_version` is always subject to VALID FROM here. • monetization — the same five. One monetization response mixes the deduped monetization fact with the raw event log; the fact carries `os_version` and `release_version` only going forward, so a clause on either is subject to VALID FROM, and every one of the response''s sub-queries is taken over the same days. A session''s value is its FIRST event''s, so a filtered engagement read counts sessions whose first event carried the value, not events. • crashes (groups, occurrences, timeseries) — `platform`, `os_version`, `app_version`, `build_id`. It also carries `os_name`, which this parameter''s closed list does not include. `build_id` is the app build the crash came from, as the SDK reported it; no other operation''s source carries it, so every other operation refuses it. A dimension outside the operation''s set is refused with code "unsupported", naming the source that serves the read and the dimensions it does accept — never silently dropped, because dropping a clause widens a result that says it is filtered. VALID FROM. A column a table gained after its creation, with no backfill, holds the empty string on every older row, so a filter on it would undercount the older days (`in`) or overcount them (`not_in`) without saying so. Such a column is therefore filterable only from its valid-from day: the first UTC midnight at least 24 hours after the instant this environment recorded as the start of carrying it (the margin covers the rollout of the code that fills the column, which follows the schema change). Each echoed clause on such a column carries that day in `valid_from`. A read whose range ends on or before it is refused with code "before_valid_from", naming the column and the date. A read whose range starts before it is taken, in every number it returns, from that day on, and its `query.filtered_from` says so; on engagement that includes the trailing WAU and MAU windows. If the record of when a column became carried cannot be read, the read answers 503 and may be retried; if it was read and holds no record for the column, a clause on it is refused with code "unsupported", as a column the table does not carry would be.'
+                - description: Filters players by their entry event (cohort-start or first step-1); later activity still counts (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -414,53 +553,53 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read Runtime Funnel rows for one app environment
+            summary: Measure ordered step-by-step actor conversion across 2 to 20 comma-separated steps. Conversion window spans the selected range; do not pass fewer than 2 events. Read-only.
     /v1/analytics/query/monetization:
         get:
-            description: 'The active-user denominators (active_users, ARPU, ARPDAU) are unique actors over the SAME analysed range, identified by user ID when present and anonymous ID otherwise. The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports a preset window=24h|7d|30d OR an absolute from/to custom date range (the two are mutually exclusive; from/to override the preset window), an optional breakdown dimension ∈ {product, platform, country}, an optional currency filter, and limit for the breakdown top-N. It takes no event-name input and no Segment selector — revenue is the single fact-defined transaction stream. The response carries headline metrics, a gap-free daily revenue_over_time series, an optional revenue_by_breakdown top-N (present only when breakdown is set), and a realized (NOT predictive) ltv_curve: cumulative revenue per cohort user at fixed day offsets {0,1,3,7,14,30} after each user''s first-active day, counting a cohort only once it has matured to that offset within the analysed range. Raw actor identifiers, raw props/context values, raw payloads, SQL, saved definitions, result caches, and mutation behavior are not exposed. generated_at is always the response time.'
             operationId: getRuntimeMonetization
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Preset relative lookback window ending at the current time. Used when from and to are both absent. When both from and to are provided they override this preset window and it is ignored.
+                - description: Lookback preset (ignored with from/to).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 30d
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ISO-8601 / RFC3339 start of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with to; from must be strictly before to and the range must not span more than 366 days (a scan/result-size sanity bound).
+                - description: Range start (RFC3339 inclusive; with to, max 366d).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ISO-8601 / RFC3339 end (exclusive) of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with from; the range must not span more than 366 days.
+                - description: Range end (RFC3339 exclusive; with from).
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: Optional dimension for the revenue_by_breakdown top-N. When omitted, revenue_by_breakdown is absent from the response.
+                - description: 'Optional breakdown: product, platform, or country.'
                   in: query
                   name: breakdown
                   required: false
@@ -470,19 +609,22 @@ paths:
                         - platform
                         - country
                     type: string
-                - description: Optional currency-code filter (matched case-insensitively; echoed upper-cased). When omitted, all currencies are summed together.
+                - description: Currency code filter (e.g. USD); omit to sum all.
                   in: query
                   name: currency
                   required: false
                   schema:
                     type: string
-                - description: Maximum number of revenue_by_breakdown rows (top-N by revenue descending). Ignored when breakdown is omitted.
+                - description: Max breakdown rows (ignored without breakdown). Allowed values range from 1 to 100 inclusive. The default is 10.
                   in: query
                   name: limit
                   required: false
                   schema:
+                    default: 10
+                    maximum: 100
+                    minimum: 1
                     type: integer
-                - description: 'Optional filter over the event-grain dimensions, in the same grammar as the pack-metric `filters` parameter: `dimension:op:value[,value][|dimension:op:value…]`, for example `country:in:US,CA|platform:not_in:ios`. At most 5 clauses, at most 512 bytes, one clause per dimension, op exactly `in` or `not_in`, at most 50 values per clause and 96 bytes per value; a value containing `:` or a `;` anywhere is rejected rather than escaped. Dimension keys and ops are case-folded; values are preserved verbatim. The base dimensions are a CLOSED list: `country`, `platform`, `os_version`, `app_version`, `release_version`, and `build_id`, which only the crash reads carry. Retention and retention-grid select actors by their cohort-start event; funnel selects actors by their first step-1 event in the analysed window. Later activity of a selected actor counts even when its dimension value changes. Attribution follows event time, then event ID, then filtered dimensions in the closed list''s order; a breakdown shares that entry event. Other event-grain readers apply the predicate to their event rows (for monetization, all eleven sub-queries across both sources). Combine with the Segment selector for an audience. Applied clauses are echoed in response `query.filters`. When such a read is served instead by the canonical-event projection (a per-surface deployment flag) it accepts the same five, but that projection carries `os_version` only going forward (see VALID FROM below). • event-segmentation — the same five. Its own scan reads the canonical-event projection in every mode, so `os_version` is always subject to VALID FROM here. • monetization — the same five. One monetization response mixes the deduped monetization fact with the raw event log; the fact carries `os_version` and `release_version` only going forward, so a clause on either is subject to VALID FROM, and every one of the response''s sub-queries is taken over the same days. A session''s value is its FIRST event''s, so a filtered engagement read counts sessions whose first event carried the value, not events. • crashes (groups, occurrences, timeseries) — `platform`, `os_version`, `app_version`, `build_id`. It also carries `os_name`, which this parameter''s closed list does not include. `build_id` is the app build the crash came from, as the SDK reported it; no other operation''s source carries it, so every other operation refuses it. A dimension outside the operation''s set is refused with code "unsupported", naming the source that serves the read and the dimensions it does accept — never silently dropped, because dropping a clause widens a result that says it is filtered. VALID FROM. A column a table gained after its creation, with no backfill, holds the empty string on every older row, so a filter on it would undercount the older days (`in`) or overcount them (`not_in`) without saying so. Such a column is therefore filterable only from its valid-from day: the first UTC midnight at least 24 hours after the instant this environment recorded as the start of carrying it (the margin covers the rollout of the code that fills the column, which follows the schema change). Each echoed clause on such a column carries that day in `valid_from`. A read whose range ends on or before it is refused with code "before_valid_from", naming the column and the date. A read whose range starts before it is taken, in every number it returns, from that day on, and its `query.filtered_from` says so; on engagement that includes the trailing WAU and MAU windows. If the record of when a column became carried cannot be read, the read answers 503 and may be retried; if it was read and holds no record for the column, a clause on it is refused with code "unsupported", as a column the table does not carry would be.'
+                - description: Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -491,157 +633,193 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read monetization KPIs (ARPU/ARPPU/ARPDAU/AOV/LTV/revenue) for one app environment
+            summary: Read verified IAP revenue, ARPU, ARPPU, ARPDAU, AOV, payer conversion, and LTV, plus optional breakdown. Server-verified purchases only—use get_runtime_ad_revenue for ads. Read-only.
     /v1/analytics/query/new-users:
         get:
-            description: Default OFF. Counts each typed user/anonymous actor once at its earliest valid, non-colliding canonical-v2 event within retained history, BEFORE applying [from,to). This is not lifetime first seen or identity merging. available_from is the actual retention floor (currently today UTC minus 89 days, or a shorter raw-plan floor). An actor inactive before that floor may appear new again. The whole scanned history must pass canonical freshness and hold checks; otherwise metrics is null and the series empty, never fabricated zero. Presets end now; custom from/to override window, require both RFC3339 bounds, from < to and at most 366 days, and are clamped to retained history and now. Entirely outside ranges are unavailable. Unknown, duplicate, noncanonical query keys and filters/segment/breakdown selectors are refused.
             operationId: getRuntimeNewUsers
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Lookback preset (ignored with from/to).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 30d
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ""
+                - description: Range start (RFC3339 inclusive; with to, max 366d).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ""
+                - description: Range end (RFC3339 exclusive; with from).
                   in: query
                   name: to
+                  required: false
+                  schema:
+                    type: string
+                - description: Filters sessions by their first event; later events in a selected session still count (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                  in: query
+                  name: filters
+                  required: false
+                  schema:
+                    type: string
+                - description: Saved segment ID (not with segment_key).
+                  in: query
+                  name: segment_id
+                  required: false
+                  schema:
+                    type: string
+                - description: Saved segment key (not with segment_id).
+                  in: query
+                  name: segment_key
                   required: false
                   schema:
                     type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read daily new typed actors within retained history
+            summary: Count newly acquired players per day and across the range, matching new players in get_runtime_new_vs_returning. A player is new on their first recorded session. Read-only.
     /v1/analytics/query/new-vs-returning:
         get:
-            description: 'Default OFF. Active users are typed actors with a session starting in the day (Engagement''s session-day attribution). Each is new when its first seen (the new-users definition: earliest valid, non-colliding canonical-v2 event within retained history, before applying [from,to)) falls on that day, returning when earlier, and unclassified otherwise (no valid first event on or before that day). Metrics classify the range''s distinct active actors the same way against [from,to). Sessions take their actor''s class for the same day (or range). identity_basis is always kinded_actor; counts are exact and need not sum to Engagement''s approximate active_users. The whole first-seen history must pass canonical freshness and hold checks and the range must pass the session fold gate; otherwise metrics is null and the series empty. Range, clamping and refused selectors follow new-users.'
             operationId: getRuntimeNewVsReturning
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Lookback preset (ignored with from/to).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 30d
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ""
+                - description: Range start (RFC3339 inclusive; with to, max 366d).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ""
+                - description: Range end (RFC3339 exclusive; with from).
                   in: query
                   name: to
+                  required: false
+                  schema:
+                    type: string
+                - description: Filters sessions by their first event; later events in a selected session still count (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                  in: query
+                  name: filters
+                  required: false
+                  schema:
+                    type: string
+                - description: Saved segment ID (not with segment_key).
+                  in: query
+                  name: segment_id
+                  required: false
+                  schema:
+                    type: string
+                - description: Saved segment key (not with segment_id).
+                  in: query
+                  name: segment_key
                   required: false
                   schema:
                     type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Split daily active users into new, returning and unclassified
+            summary: Split daily and total active players into new vs returning. New + returning equals get_runtime_engagement active players under the same filters; older accounts count as returning. Read-only.
     /v1/analytics/query/pack-metric:
         get:
-            description: Returns the GENERIC, registry-driven read path for ANY pack-fact measure. Where /v1/analytics/query/monetization is a bespoke, hand-written endpoint for the one universal revenue fact, this endpoint serves any measure declared on a NON-bespoke FactDescriptor in the analytics fact registry — the game-pack facts today, every future pack tomorrow — in one explorer-shaped response (headline totals + a gap-free daily series + an optional top-N breakdown). The measure's declared aggregation (sum|avg|count|count_distinct|p50|p90|p95|p99) drives how the engine folds the value over time by default. A caller may optionally pass agg to use one of the measure's advertised compatible_aggregations (or the declared aggregation); unsupported alternates are rejected without enumerating the catalog. The SQL is the monetization dedup-by-event_id template applied generically (never FINAL). The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports a preset window=24h|7d|30d OR an absolute from/to custom date range (the two are mutually exclusive; from/to override the preset window and the range must not span more than 366 days), a required metric_key (globally unique across all descriptors; resolves the owning descriptor + measure from the registry — never a raw table or column name), an optional breakdown ∈ the resolved descriptor's dimensions, and limit for the breakdown top-N. Raw actor identifiers, raw props/context values, raw payloads, SQL, saved definitions, result caches, and mutation behavior are not exposed. generated_at is always the response time.
             operationId: getRuntimePackMetric
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Globally-unique measure key declared on a non-bespoke FactDescriptor in the analytics fact registry. Matched case-insensitively and echoed canonical (lower-cased). An unknown key, or a key owned by a bespoke universal fact (monetization / app_session), is rejected with code "unsupported".
+                - description: Pack metric key from list_pack_catalog (case-insensitive).
                   in: query
                   name: metric_key
                   required: true
                   schema:
                     type: string
-                - description: Preset relative lookback window ending at the current time. Used when from and to are both absent. When both from and to are provided they override this preset window and it is ignored.
+                - description: Lookback preset (ignored with from/to).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 30d
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ISO-8601 / RFC3339 start of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with to; from must be strictly before to and the range must not span more than 366 days (a scan/result-size sanity bound).
+                - description: Range start (RFC3339 inclusive; with to, max 366d).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ISO-8601 / RFC3339 end (exclusive) of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with from; the range must not span more than 366 days.
+                - description: Range end (RFC3339 exclusive; with from).
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: Optional effective aggregation for this metric. Must be the measure's declared aggregation or one of its catalog-advertised compatible_aggregations. When omitted, the declared aggregation is used and agg is omitted from the query echo.
+                - description: Optional aggregation from metric's compatible_aggregations.
                   in: query
                   name: agg
                   required: false
@@ -656,25 +834,28 @@ paths:
                         - p95
                         - p99
                     type: string
-                - description: Optional breakdown dimension for the top-N breakdown bucket list. Must be one of the resolved descriptor's declared dimension keys (the physical column is resolved from the dimension, never the parameter); a value that is not a dimension of metric_key is a validation error. When omitted, breakdown is absent from the response.
+                - description: Declared dimension key on this metric's fact.
                   in: query
                   name: breakdown
                   required: false
                   schema:
                     type: string
-                - description: Maximum number of breakdown rows (top-N by value descending, then key ascending). Ignored when breakdown is omitted.
+                - description: Max top-N breakdown rows (ignored without breakdown). Allowed values range from 1 to 100 inclusive. The default is 10.
                   in: query
                   name: limit
                   required: false
                   schema:
+                    default: 10
+                    maximum: 100
+                    minimum: 1
                     type: integer
-                - description: 'Optional ROW predicate over the resolved fact''s DECLARED dimensions, transported as ONE scalar parameter with the compact grammar `dimension:op:value[,value][|dimension:op:value…]` — for example `platform:in:ios,android|country:not_in:DE`. At most 5 clauses, at most 512 UTF-8 BYTES — note the schema `maxLength` counts Unicode CODE POINTS, so for multibyte values it is a necessary but NOT sufficient bound and the server may still refuse a code-point-valid string, one clause per dimension, and op is exactly `in` or `not_in`. The shared value gate adds two further bounds that the 512-byte cap does NOT imply: at most 50 values per clause, and at most 96 bytes per value. A 51-value clause of single characters, or one 97-byte value, sits well under 512 bytes and is still a 400. A dimension is filterable only when its backing physical column is a LowCardinality(String) or a bounded numeric — the SAME gate the pack segment conditions ride, so a plain String or wide numeric (queue_id, lobby_id, …) is ID-like and rejected with code "unsupported". The physical column is resolved from the declared Dimension, never from the parameter, and every value travels as a bound query parameter. Values are bounded catalog tokens under the same hygiene gate as segment condition values; a value containing a `:` is REJECTED rather than escaped, and a value containing `|` is read as a CLAUSE boundary, so it yields either a parse failure or — if the fragments happen to be well-formed — a DIFFERENT predicate than intended. A value containing `,` is NOT rejected: the comma IS the value separator, so such a value is INEXPRESSIBLE here and would be read as two values. No dimension in the filterable class carries one; if that changes, the transport must change with it. Also rejected is a `;` (the pre-release separator: Go''s net/url silently DROPS an unencoded `;` together with the whole parameter, so accepting it would turn a malformed request into an unfiltered read). Dimension keys and operators are case-folded. Filter values are preserved verbatim and compared case-sensitively. For example, `country:in:US` and `country:in:us` match different values. The predicate is applied to the per-`event_id` DEDUPLICATED fact rows, so a redelivered row carrying divergent dimension enrichment cannot be counted by two different filtered queries. Not supported for a DERIVED metric_key (a derived measure spans multiple facts, so there is no single fact to filter) — rejected with code "unsupported". The applied clauses are echoed under query.filters.'
+                - description: Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
                   schema:
                     type: string
-                - description: 'Optional ACTOR-scoped membership filter: keep only fact rows belonging to actors who are members of an ACTIVE saved Segment. ORTHOGONAL to filters — filters is a row predicate over dimensions, segment_key is actor membership; the two compose with AND and answer different questions. Fails closed: a missing, archived, draft, or scope-mismatched Segment is a named error, never a silent unfiltered read. Not supported for a DERIVED metric_key. The applied Segment is echoed as a DEFINITION summary; actor lists are never returned.'
+                - description: Saved segment key (actor filter, ANDed with filters).
                   in: query
                   name: segment_key
                   required: false
@@ -683,65 +864,114 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read pack-fact metric KPIs (totals + daily series + optional breakdown) for one app environment
-    /v1/analytics/query/property-distribution:
+            summary: Query totals, daily series, and optional breakdown for any pack metric_key. Call list_pack_catalog first—engagement and monetization use their own tools. Read-only.
+    /v1/analytics/query/play:
         get:
-            description: The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports only event_name, property_path, window=24h|7d|30d, optional source, limit=1..100, and optional segment_id or segment_key. Both Segment selector fields omitted preserves unfiltered Property Distribution. Exactly one may be provided. property_path must resolve to an active Tracking Plan property for the same workspace_id and app_id, matching event_name exactly or an app-wide event-scope property. The approved property must be scope=event, pii_classification=safe, cardinality_hint=low|medium, and property_type=string|number|boolean. Raw actor/session identifiers, raw user_id, raw anonymous_id, raw props/context JSON, raw payloads, raw unapproved property values, SQL, saved property queries, result caches, Segment actor lists, and mutation behavior are not exposed.
-            operationId: getRuntimePropertyDistribution
+            operationId: getRuntimePlayStoreMetrics
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Event taxonomy label only; no SQL or raw props/context values.
+                - description: Whole UTC days ending today (24h, 7d, 30d; default 30d).
+                  in: query
+                  name: window
+                  required: false
+                  schema:
+                    default: 30d
+                    enum:
+                        - 24h
+                        - 7d
+                        - 30d
+                    type: string
+                - description: Inclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with to, max 366d).
+                  in: query
+                  name: from
+                  required: false
+                  schema:
+                    type: string
+                - description: Exclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with from).
+                  in: query
+                  name: to
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Read daily Google Play device installs, uninstalls, and active device installs. Missing days have no report yet (zeros are explicit); Play reports carry no revenue. Read-only.
+    /v1/analytics/query/property-distribution:
+        get:
+            operationId: getRuntimePropertyDistribution
+            parameters:
+                - description: Workspace ID; default scope if omitted.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: App ID; default scope if omitted.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Environment ID; default scope if omitted.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Exact event name.
                   in: query
                   name: event_name
                   required: true
                   schema:
                     type: string
-                - description: One approved top-level props key only. Nested paths, props/context prefixes, actor/session/device identifiers, token-shaped keys, and SQL-like values are rejected.
+                - description: Approved top-level property name (no nesting or props. prefix).
                   in: query
                   name: property_path
                   required: true
                   schema:
                     type: string
-                - description: Preset relative lookback window ending at the current time. Used when from and to are both absent. When both from and to are provided they override this preset window and it is ignored.
+                - description: Lookback preset (ignored with from/to).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 24h
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ISO-8601 / RFC3339 start of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with to; from must be strictly before to and the range must not span more than 366 days (a scan/result-size sanity bound). Property distribution returns a value distribution over the whole window, so limit caps value cardinality, not time buckets.
+                - description: Range start (RFC3339 inclusive; with to, max 366d).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ISO-8601 / RFC3339 end (exclusive) of an optional custom date range. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with from; the range must not span more than 366 days.
+                - description: Range end (RFC3339 exclusive; with from).
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: ""
+                - description: Event source filter.
                   in: query
                   name: source
                   required: false
@@ -751,100 +981,112 @@ paths:
                         - server
                         - backend
                     type: string
-                - description: Optional Segment definition metadata identifier. Provide segment_id or segment_key, not both. Omit both for unfiltered Runtime Property Distribution.
+                - description: Saved segment ID (not with segment_key).
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Optional lowercase Segment definition metadata key. Provide segment_id or segment_key, not both. Omit both for unfiltered Runtime Property Distribution.
+                - description: Saved segment key (not with segment_id).
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: ""
+                - description: Max rows. Allowed values range from 1 to 100 inclusive. The default is 25.
                   in: query
                   name: limit
                   required: false
                   schema:
+                    default: 25
+                    maximum: 100
+                    minimum: 1
                     type: integer
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read safe Property Distribution rows for one app environment
+            summary: Read top values and counts for one approved top-level event property on one event_name. Nested paths and PII keys are rejected; check list_tracking_plan_properties first. Read-only.
     /v1/analytics/query/retention:
         get:
-            description: 'The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports only bounded event-name inputs: start_event, return_event, cohort_window, bucket_days, optional source, and optional Segment selector metadata. Both Segment selector fields omitted preserves unfiltered Retention behavior; both provided is a validation error. Raw actor/session identifiers, actor lists, raw props/context values, raw payloads, SQL, saved retention definitions, Segment-filtered Retention result caches, and mutation behavior are not exposed. Cohorts are observed only after the largest requested bucket day has matured so recent starts are not forced into the denominator before they can return, and return-event reads span that shifted lower bound through the shared query window end.'
             operationId: getRuntimeRetention
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: 'How a return is counted, on the retention curve and the retention grid alike. classic (the default): an actor''s cohort day C is the UTC calendar day of their first start_event in the cohort window, and the actor is retained on day N when at least one return_event falls on UTC calendar day C+N. Each bucket observes a cohort once that bucket''s own day C+N has ended (before the current UTC day), so in a custom from/to range a cohort can count toward D1 while still absent from D7, and each bucket carries its own denominator (buckets[].cohort_actor_count). A preset window is the whole UTC days of the window ending the largest requested bucket day before the current day, so every requested bucket observes every cohort in it. rolling: the semantics served before this parameter existed, unchanged: retained at N when a return_event falls in (first start, first start + N x 24h], so the count is cumulative ("returned at least once within N days"); a preset window is shifted back by the largest requested bucket day so that every cohort in it has matured, a custom range is not shifted, and every bucket has the same denominator. The response echoes the served mode as query.mode; the CSV siblings honour the parameter and, like the rest of the envelope, do not echo it.'
+                - description: classic (exact day N) or rolling (within N days); default classic.
                   in: query
                   name: mode
                   required: false
                   schema:
+                    default: classic
                     enum:
                         - classic
                         - rolling
                     type: string
-                - description: Start event taxonomy label only; no SQL or raw props/context values.
+                - description: Min reporting calendar revision (0=any; classic mode only; 503 if behind).
+                  in: query
+                  name: expected_reporting_calendar_revision
+                  required: false
+                  schema:
+                    minimum: 0
+                    type: integer
+                - description: Cohort start event name.
                   in: query
                   name: start_event
                   required: true
                   schema:
                     type: string
-                - description: Return event taxonomy label only; no SQL or raw props/context values.
+                - description: Return event name.
                   in: query
                   name: return_event
                   required: true
                   schema:
                     type: string
-                - description: 'Preset relative cohort-start window of 7 or 30 days, ending the largest requested bucket day before now so that every requested bucket observes every cohort in it (see mode): under classic, the whole UTC days ending max(bucket_days) days before the current UTC day (7d with bucket_days 1,7 selects cohort days D-14 through D-8); under rolling, the window ending max(bucket_days) x 24h before the current time. Used when from and to are both absent. When both from and to are provided they override this preset cohort window and it is ignored.'
+                - description: Cohort-start window (7d/30d, default 7d), shifted back by max bucket_days.
                   in: query
                   name: cohort_window
                   required: false
                   schema:
+                    default: 7d
                     enum:
                         - 7d
                         - 30d
                     type: string
-                - description: ISO-8601 / RFC3339 start of an optional custom cohort-start range. When both from and to are provided they override the preset cohort_window and the cohort is formed from actors whose start_event occurred in the absolute bounds [from, to). Return-event reads automatically extend past to by the largest requested bucket day so returns that occur after the latest cohort start are still counted. Must be supplied together with to; from must be strictly before to and the cohort-start range must not span more than 366 days (a scan/result-size sanity bound).
+                - description: Cohort-start start (RFC3339 inclusive; with to).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ISO-8601 / RFC3339 end (exclusive) of an optional custom cohort-start range. When both from and to are provided they override the preset cohort_window and the cohort is formed from actors whose start_event occurred in the absolute bounds [from, to). Must be supplied together with from; the cohort-start range must not span more than 366 days.
+                - description: Cohort-start end (RFC3339 exclusive; with from).
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: Comma-separated day offsets. Use only integer values from 1 to 30, at most 8 unique values, for example 1,7.
+                - description: Return day offsets (1..30, up to 8, e.g. 1,7).
                   in: query
                   name: bucket_days
                   required: false
                   schema:
+                    default: 1,7
                     type: string
-                - description: ""
+                - description: Event source filter.
                   in: query
                   name: source
                   required: false
@@ -854,106 +1096,119 @@ paths:
                         - server
                         - backend
                     type: string
-                - description: Optional per-dimension series breakdown (when unavailable, any presence of breakdown or limit answers a validation error with code "disabled"). Built-in breakdown key or prop:<key> for a safe top-level event property resolved against the retention start_event. An actor's dimension value is attributed from their cohort-start event (attribution "cohort_start_event"). "none" is equivalent to omitting the parameter. The retention-grid endpoint does not accept breakdown (its parameter allowlist rejects it with a validation error).
+                - description: Breakdown dimension or prop:<key>.
                   in: query
                   name: breakdown
                   required: false
                   schema:
                     type: string
-                - description: Caps the number of breakdown dimension VALUES returned (the top-N by cohort actor count, then dimension value ascending). Every requested bucket day is returned for those dimensions, so each series is always a complete retention curve; the breakdown metadata's total_dimensions discloses the pre-cap distinct value count. Only meaningful with an active breakdown — limit without breakdown is a validation error.
+                - description: Top-N breakdown series (1-200, default 100; requires breakdown).
                   in: query
                   name: limit
                   required: false
                   schema:
+                    default: 100
+                    maximum: 200
+                    minimum: 1
                     type: integer
-                - description: Optional Segment definition metadata identifier. Provide segment_id or segment_key, not both. Omit both for unfiltered Runtime Retention.
+                - description: Saved segment ID (not with segment_key).
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Optional lowercase Segment definition metadata key. Provide segment_id or segment_key, not both. Omit both for unfiltered Runtime Retention.
+                - description: Saved segment key (not with segment_id).
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: 'Optional filter over the event-grain dimensions, in the same grammar as the pack-metric `filters` parameter: `dimension:op:value[,value][|dimension:op:value…]`, for example `country:in:US,CA|platform:not_in:ios`. At most 5 clauses, at most 512 bytes, one clause per dimension, op exactly `in` or `not_in`, at most 50 values per clause and 96 bytes per value; a value containing `:` or a `;` anywhere is rejected rather than escaped. Dimension keys and ops are case-folded; values are preserved verbatim. The base dimensions are a CLOSED list: `country`, `platform`, `os_version`, `app_version`, `release_version`, and `build_id`, which only the crash reads carry. Retention and retention-grid select actors by their cohort-start event; funnel selects actors by their first step-1 event in the analysed window. Later activity of a selected actor counts even when its dimension value changes. Attribution follows event time, then event ID, then filtered dimensions in the closed list''s order; a breakdown shares that entry event. Other event-grain readers apply the predicate to their event rows (for monetization, all eleven sub-queries across both sources). Combine with the Segment selector for an audience. Applied clauses are echoed in response `query.filters`. When such a read is served instead by the canonical-event projection (a per-surface deployment flag) it accepts the same five, but that projection carries `os_version` only going forward (see VALID FROM below). • event-segmentation — the same five. Its own scan reads the canonical-event projection in every mode, so `os_version` is always subject to VALID FROM here. • monetization — the same five. One monetization response mixes the deduped monetization fact with the raw event log; the fact carries `os_version` and `release_version` only going forward, so a clause on either is subject to VALID FROM, and every one of the response''s sub-queries is taken over the same days. A session''s value is its FIRST event''s, so a filtered engagement read counts sessions whose first event carried the value, not events. • crashes (groups, occurrences, timeseries) — `platform`, `os_version`, `app_version`, `build_id`. It also carries `os_name`, which this parameter''s closed list does not include. `build_id` is the app build the crash came from, as the SDK reported it; no other operation''s source carries it, so every other operation refuses it. A dimension outside the operation''s set is refused with code "unsupported", naming the source that serves the read and the dimensions it does accept — never silently dropped, because dropping a clause widens a result that says it is filtered. VALID FROM. A column a table gained after its creation, with no backfill, holds the empty string on every older row, so a filter on it would undercount the older days (`in`) or overcount them (`not_in`) without saying so. Such a column is therefore filterable only from its valid-from day: the first UTC midnight at least 24 hours after the instant this environment recorded as the start of carrying it (the margin covers the rollout of the code that fills the column, which follows the schema change). Each echoed clause on such a column carries that day in `valid_from`. A read whose range ends on or before it is refused with code "before_valid_from", naming the column and the date. A read whose range starts before it is taken, in every number it returns, from that day on, and its `query.filtered_from` says so; on engagement that includes the trailing WAU and MAU windows. If the record of when a column became carried cannot be read, the read answers 503 and may be retried; if it was read and holds no record for the column, a clause on it is refused with code "unsupported", as a column the table does not carry would be.'
+                - description: Filters players by their entry event (cohort-start or first step-1); later activity still counts (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
                   schema:
                     type: string
-                - description: when true, the response also carries arms — the Segment arm, its complement (the cohort minus the Segment's actors) and the unsegmented total — reported together so that segment + complement equals total per bucket by construction. Requires segment_id or segment_key; not supported together with breakdown; not supported on the CSV export. Absent or false leaves the response byte-identical to the Segment-filtered contract.
+                - description: Include complement/total arms (requires segment, not breakdown).
                   in: query
                   name: with_complement
                   required: false
                   schema:
+                    default: false
                     type: boolean
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read Runtime Retention rows for one app environment
+            summary: Read aggregate cohort retention curve (cohort_actors, retained_actors, rates) across bucket_days. Cohorts shift back by max bucket_days; use get_runtime_retention_grid for per-day rows. Read-only.
     /v1/analytics/query/retention-grid:
         get:
-            description: 'It mirrors GET /v1/analytics/query/retention but groups by cohort-start DAY: each cohort is one cohort_date with its cohort actor count and per-bucket retained actor counts and retention rates. The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports only bounded event-name inputs: start_event, return_event, cohort_window, bucket_days, optional source, and optional Segment selector metadata. Both Segment selector fields omitted preserves unfiltered behavior; both provided is a validation error. Raw actor/session identifiers, actor lists, raw props/context values, raw payloads, SQL, saved retention definitions, result caches, and mutation behavior are not exposed. v1 scope is intentionally tight: daily cohorts only and the preset relative cohort_window only (7d or 30d). A custom from/to cohort-start range is not supported in v1. Cohorts are observed only after the largest requested bucket day has matured so recent starts are not forced into the denominator before they can return, and return-event reads span that shifted lower bound through the current query window end. generated_at is always the response time.'
             operationId: getRuntimeRetentionGrid
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: 'How a return is counted, on the retention curve and the retention grid alike. classic (the default): an actor''s cohort day C is the UTC calendar day of their first start_event in the cohort window, and the actor is retained on day N when at least one return_event falls on UTC calendar day C+N. Each bucket observes a cohort once that bucket''s own day C+N has ended (before the current UTC day), so in a custom from/to range a cohort can count toward D1 while still absent from D7, and each bucket carries its own denominator (buckets[].cohort_actor_count). A preset window is the whole UTC days of the window ending the largest requested bucket day before the current day, so every requested bucket observes every cohort in it. rolling: the semantics served before this parameter existed, unchanged: retained at N when a return_event falls in (first start, first start + N x 24h], so the count is cumulative ("returned at least once within N days"); a preset window is shifted back by the largest requested bucket day so that every cohort in it has matured, a custom range is not shifted, and every bucket has the same denominator. The response echoes the served mode as query.mode; the CSV siblings honour the parameter and, like the rest of the envelope, do not echo it.'
+                - description: classic (exact day N) or rolling (within N days); default classic.
                   in: query
                   name: mode
                   required: false
                   schema:
+                    default: classic
                     enum:
                         - classic
                         - rolling
                     type: string
-                - description: Start event taxonomy label only; no SQL or raw props/context values.
+                - description: Min reporting calendar revision (0=any; classic mode only; 503 if behind).
+                  in: query
+                  name: expected_reporting_calendar_revision
+                  required: false
+                  schema:
+                    minimum: 0
+                    type: integer
+                - description: Cohort start event name.
                   in: query
                   name: start_event
                   required: true
                   schema:
                     type: string
-                - description: Return event taxonomy label only; no SQL or raw props/context values.
+                - description: Return event name.
                   in: query
                   name: return_event
                   required: true
                   schema:
                     type: string
-                - description: Preset relative cohort-start window of 7 or 30 days, ending the largest requested bucket day before now exactly as on the retention curve (see mode). The grid forms one row per cohort-start DAY within this window. v1 grid does not accept a custom from/to range.
+                - description: Cohort-start window (7d/30d, default 7d), shifted back by max bucket_days.
                   in: query
                   name: cohort_window
                   required: false
                   schema:
+                    default: 7d
                     enum:
                         - 7d
                         - 30d
                     type: string
-                - description: Comma-separated period day offsets, the matrix columns. Accepts only integer values from 1 to 30, at most 8 unique values, for example 1,7.
+                - description: Return day offsets (1..30, up to 8, e.g. 1,7).
                   in: query
                   name: bucket_days
                   required: false
                   schema:
+                    default: 1,7
                     type: string
-                - description: ""
+                - description: Event source filter.
                   in: query
                   name: source
                   required: false
@@ -963,19 +1218,19 @@ paths:
                         - server
                         - backend
                     type: string
-                - description: Optional Segment definition metadata identifier. Provide segment_id or segment_key, not both. Omit both for unfiltered Runtime Retention Grid.
+                - description: Saved segment ID (not with segment_key).
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Optional lowercase Segment definition metadata key. Provide segment_id or segment_key, not both. Omit both for unfiltered Runtime Retention Grid.
+                - description: Saved segment key (not with segment_id).
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: 'Optional filter over the event-grain dimensions, in the same grammar as the pack-metric `filters` parameter: `dimension:op:value[,value][|dimension:op:value…]`, for example `country:in:US,CA|platform:not_in:ios`. At most 5 clauses, at most 512 bytes, one clause per dimension, op exactly `in` or `not_in`, at most 50 values per clause and 96 bytes per value; a value containing `:` or a `;` anywhere is rejected rather than escaped. Dimension keys and ops are case-folded; values are preserved verbatim. The base dimensions are a CLOSED list: `country`, `platform`, `os_version`, `app_version`, `release_version`, and `build_id`, which only the crash reads carry. Retention and retention-grid select actors by their cohort-start event; funnel selects actors by their first step-1 event in the analysed window. Later activity of a selected actor counts even when its dimension value changes. Attribution follows event time, then event ID, then filtered dimensions in the closed list''s order; a breakdown shares that entry event. Other event-grain readers apply the predicate to their event rows (for monetization, all eleven sub-queries across both sources). Combine with the Segment selector for an audience. Applied clauses are echoed in response `query.filters`. When such a read is served instead by the canonical-event projection (a per-surface deployment flag) it accepts the same five, but that projection carries `os_version` only going forward (see VALID FROM below). • event-segmentation — the same five. Its own scan reads the canonical-event projection in every mode, so `os_version` is always subject to VALID FROM here. • monetization — the same five. One monetization response mixes the deduped monetization fact with the raw event log; the fact carries `os_version` and `release_version` only going forward, so a clause on either is subject to VALID FROM, and every one of the response''s sub-queries is taken over the same days. A session''s value is its FIRST event''s, so a filtered engagement read counts sessions whose first event carried the value, not events. • crashes (groups, occurrences, timeseries) — `platform`, `os_version`, `app_version`, `build_id`. It also carries `os_name`, which this parameter''s closed list does not include. `build_id` is the app build the crash came from, as the SDK reported it; no other operation''s source carries it, so every other operation refuses it. A dimension outside the operation''s set is refused with code "unsupported", naming the source that serves the read and the dimensions it does accept — never silently dropped, because dropping a clause widens a result that says it is filtered. VALID FROM. A column a table gained after its creation, with no backfill, holds the empty string on every older row, so a filter on it would undercount the older days (`in`) or overcount them (`not_in`) without saying so. Such a column is therefore filterable only from its valid-from day: the first UTC midnight at least 24 hours after the instant this environment recorded as the start of carrying it (the margin covers the rollout of the code that fills the column, which follows the schema change). Each echoed clause on such a column carries that day in `valid_from`. A read whose range ends on or before it is refused with code "before_valid_from", naming the column and the date. A read whose range starts before it is taken, in every number it returns, from that day on, and its `query.filtered_from` says so; on engagement that includes the trailing WAU and MAU windows. If the record of when a column became carried cannot be read, the read answers 503 and may be retried; if it was read and holds no record for the column, a clause on it is refused with code "unsupported", as a column the table does not carry would be.'
+                - description: Filters players by their entry event (cohort-start or first step-1); later activity still counts (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -984,37 +1239,36 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read Runtime Retention Grid (per-cohort-day x period matrix) for one app environment
+            summary: Read a per-cohort-day by return-day retention matrix (heatmap). Accepts preset cohort_window (7d or 30d) only—for custom from/to dates use get_runtime_retention. Read-only.
     /v1/analytics/query/segment-preview:
         get:
-            description: Segment preview is read-only and returns actor_count, event_count, session_count, generated_at, sanitized condition summaries, trust sources, and boundary labels only. It does not expose raw actor/session identifiers, raw props/context JSON, raw event payloads, actor lists, arbitrary SQL, arbitrary props/context filters, preview rows, or preview caches. OR-groups of AND-conditions and the pack-driven fact_dimension / fact_measure kinds are served.
             operationId: getRuntimeSegmentPreview
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Segment definition metadata identifier. Provide segment_id or segment_key, not both.
+                - description: Saved segment ID (not with segment_key).
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Lowercase Segment definition metadata key. Provide segment_id or segment_key, not both.
+                - description: Saved segment key (not with segment_id).
                   in: query
                   name: segment_key
                   required: false
@@ -1023,53 +1277,53 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read runtime Segment preview counts for one app environment
+            summary: Preview an active saved segment's aggregate actor_count, event_count, and session_count. Never returns player lists; pass segment_id or segment_key, not both. Read-only.
     /v1/analytics/query/steam-gtm:
         get:
-            description: 'The fact is a DAILY AGGREGATE of a developer''s own Steamworks store performance — wishlist adds/deletes, units sold, gross revenue, store-page visits — dimensioned by (workspace, app, environment, metric_date, country, traffic_source, currency). It is connector-sourced (Steamworks via the integrations store-metrics connector → the backend-trusted aggregate-fact ingest door), backend-trusted, PII-exempt (a daily store aggregate has no actor subject), and actorless. VERSION-AWARE DEDUP: the fact is a ReplacingMergeTree whose version column is ingested_at, so a re-uploaded grain folds only on background merge. Every read first takes the LATEST version per FULL grain — argMax(measure, ingested_at) GROUP BY the grain key — BEFORE aggregating, so a not-yet-merged re-upload is never double-counted. This is version-aware dedup, NOT event_id dedup (the fact has no event_id / actor). CURRENCY: currency is in the grain, so gross revenue (gross_revenue_minor, in MINOR currency units, e.g. cents) is NEVER summed across currencies. Revenue is returned as a PER-CURRENCY daily series (revenue_by_currency), one gap-free zero-filled series per currency present in the range, and the breakdown keeps revenue per-currency too. The four currency-agnostic measures (wishlist_adds, wishlist_deletes, units_sold, page_visits) ARE summed across country/traffic_source/currency per day. The endpoint is read-only, scoped by workspace_id, app_id, and environment_id, and supports a preset window=24h|7d|30d OR an absolute from/to custom date range (the two are mutually exclusive; from/to override the preset window), and an optional breakdown dimension ∈ {country, traffic_source, source_kind} with limit for the top-N (ranked by units_sold descending). It takes no event-name input, no currency filter (currency is structural, never a filter), and no Segment selector. Date bucketing is on metric_date (a Date column), never an event_time. The response carries headline metrics (the four currency-agnostic counts), a gap-free daily metrics_over_time series, a per-currency revenue_by_currency array, and an optional metrics_by_breakdown top-N (present only when breakdown is set; each bucket carries its own per-currency revenue totals). Raw payloads, SQL, saved definitions, result caches, and mutation behavior are not exposed. generated_at is always the response time.'
             operationId: getRuntimeSteamGTM
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; default scope if omitted.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; default scope if omitted.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: 'Preset window selecting exactly N whole UTC CALENDAR days ending on the current UTC day. The fact is day-grained, so this is NOT a rolling sub-day instant look-back: 24h = today, 7d = the last 7 whole UTC days (ending today), 30d = the last 30 whole UTC days — totals and series always cover N full days (the range is [start-of-first-day, start-of-tomorrow), today inclusive). Used when from and to are both absent. When both from and to are provided they override this preset window and it is ignored.'
+                - description: Whole UTC days ending today (24h=today, 7d, 30d; default 30d).
                   in: query
                   name: window
                   required: false
                   schema:
+                    default: 30d
                     enum:
                         - 24h
                         - 7d
                         - 30d
                     type: string
-                - description: ISO-8601 / RFC3339 inclusive lower bound of an optional custom date range. MUST be UTC-midnight-aligned (e.g. 2026-06-01T00:00:00Z) — the fact is day-grained and non-midnight bounds (including sub-millisecond or non-UTC-offset midnights) are rejected with 400. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with to; from must be strictly before to and the range must not span more than 366 days (a scan/result-size sanity bound).
+                - description: Inclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with to; non-midnight 400).
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: ISO-8601 / RFC3339 exclusive upper bound of an optional custom date range. MUST be UTC-midnight-aligned (e.g. 2026-06-15T00:00:00Z) — the fact is day-grained and non-midnight bounds (including sub-millisecond or non-UTC-offset midnights) are rejected with 400. When both from and to are provided they override the preset window and the query uses the absolute bounds [from, to). Must be supplied together with from; the range must not span more than 366 days.
+                - description: Exclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with from; non-midnight 400).
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: Optional dimension for the metrics_by_breakdown top-N. When omitted, metrics_by_breakdown is absent from the response.
+                - description: 'Optional breakdown: country, traffic_source, or source_kind.'
                   in: query
                   name: breakdown
                   required: false
@@ -1079,40 +1333,42 @@ paths:
                         - traffic_source
                         - source_kind
                     type: string
-                - description: Maximum number of metrics_by_breakdown rows (top-N by units_sold descending). Ignored when breakdown is omitted.
+                - description: Max breakdown rows (ignored without breakdown). Allowed values range from 1 to 100 inclusive. The default is 10.
                   in: query
                   name: limit
                   required: false
                   schema:
+                    default: 10
+                    maximum: 100
+                    minimum: 1
                     type: integer
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read Steam store-performance metrics (wishlist/units/visits/per-currency revenue) for one app environment
+            summary: Read daily Steam store metrics (wishlist adds/deletes, units sold, visits, per-currency gross revenue) and optional breakdown. Custom from/to must be exact UTC midnight. Read-only.
     /v1/analytics/usage:
         get:
-            description: 'Returns the current UTC month usage meter for an authorized workspace. counted_events is the reconciled monthly usage the workspace is billed on: ingest attempts the monthly quota ADMITTED. Events refused by the over-quota sampled lane are not usage and are excluded; quota_state still reflects enforcement, which runs on offered load, so a workspace ingest is hard-capping reads `hard` even though its counted_events is below the hard limit. counted_events can differ from stored_events because quota accounting runs before validation, tracking-plan, and consent drops. The response is scoped by workspace_id for data access. The requested app_id and environment_id authorize the caller through the same app-read action as sibling analytics query endpoints; per_app is further limited to apps the caller is authorized to view, while quota state remains workspace-wide. It is advisory until billing ships. If that optional read fails, storage_estimate has state withheld, reason fleet_average_unavailable, and null numeric estimates; the independent quota and per-app usage remain available.'
             operationId: getRuntimeUsage
             parameters:
-                - description: ""
+                - description: Workspace ID; default scope if omitted.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: ""
+                - description: App ID; omit both app_id and environment_id for workspace-wide totals, or supply both.
                   in: query
                   name: app_id
-                  required: true
+                  required: false
                   schema:
                     type: string
-                - description: ""
+                - description: Environment ID; omit both app_id and environment_id for workspace-wide totals, or supply both.
                   in: query
                   name: environment_id
-                  required: true
+                  required: false
                   schema:
                     type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read workspace monthly usage, quota state, storage estimate, and per-app event counts
+            summary: Read current UTC month event usage, quota state, storage estimate, and per-app counts. Omit both app_id and environment_id for workspace-wide totals, or supply both. Read-only.

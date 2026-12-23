@@ -4,7 +4,7 @@
 // It is intentionally a small, fail-loud OpenAPI subset reader, not a general
 // OpenAPI library: it understands exactly the constructs the analytics specs
 // use (GET operations, query/path parameters, scalar string/integer/boolean schemas,
-// string enums, and local $refs into components/parameters and a parameter
+// string and integer enums, and local $refs into components/parameters and a parameter
 // schema's $ref into components/schemas) and exits with a named-route error on
 // anything else, so it can never silently emit a wrong tool surface.
 //
@@ -23,9 +23,12 @@
 package toolgen
 
 import (
+	_ "embed"
 	"fmt"
 	"go/format"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -34,6 +37,57 @@ import (
 
 	"github.com/shardpilot/analytics-mcp/internal/tools"
 )
+
+//go:embed descriptions.yaml
+var defaultDescriptionsYAML []byte
+
+const (
+	// MaxToolDescriptionRunes bounds a single tool's description text.
+	MaxToolDescriptionRunes = 300
+	// MaxToolTotalRunes bounds one tool's description plus all its input descriptions.
+	MaxToolTotalRunes = 1200
+	// MaxRosterTotalRunes bounds the sum of all tool and input descriptions across the roster.
+	MaxRosterTotalRunes = 24000
+)
+
+// Descriptions holds agent-facing tool and input prose separated from the
+// service-authored OpenAPI documents.
+type Descriptions struct {
+	SharedParams   map[string]string           `yaml:"shared_params"`
+	FilterMeanings map[string]string           `yaml:"filter_meanings"`
+	FilterTools    map[string]FilterToolSpec   `yaml:"filter_tools"`
+	Tools          map[string]ToolDescriptions `yaml:"tools"`
+}
+
+// FilterToolSpec records one filtered tool's semantic class and the vendored
+// OpenAPI specification line that defines it.
+type FilterToolSpec struct {
+	Meaning  string `yaml:"meaning"`
+	SpecLine string `yaml:"spec_line"`
+}
+
+// ToolDescriptions holds the prose for one generated tool and any per-tool
+// parameter descriptions (which override SharedParams when both name a key).
+type ToolDescriptions struct {
+	Description string            `yaml:"description"`
+	Params      map[string]string `yaml:"params"`
+}
+
+// ParseDescriptions decodes a YAML descriptions file, refusing unknown fields.
+func ParseDescriptions(data []byte) (*Descriptions, error) {
+	var d Descriptions
+	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec.KnownFields(true)
+	if err := dec.Decode(&d); err != nil {
+		return nil, fmt.Errorf("parse tool descriptions: %w", err)
+	}
+	return &d, nil
+}
+
+// DefaultDescriptions returns the repository's embedded descriptions.yaml.
+func DefaultDescriptions() (*Descriptions, error) {
+	return ParseDescriptions(defaultDescriptionsYAML)
+}
 
 // DefaultOverrides maps "METHOD path" to an explicit tool name. It serves two
 // purposes:
@@ -70,6 +124,8 @@ var DefaultOverrides = map[string]string{
 	"GET /v1/analytics/market-watchlist":                          "list_market_watchlist",
 	"GET /v1/analytics/signals":                                   "list_signals",
 	"GET /v1/analytics/observed-events":                           "list_observed_events",
+	"GET /v1/analytics/dashboard-digests":                         "list_dashboard_digests",
+	"GET /v1/analytics/tracking-plan/activity":                    "get_tracking_plan_activity",
 }
 
 // DefaultEmptyValueParams marks the exact query parameters whose vendored-spec
@@ -164,6 +220,7 @@ var DefaultEmptyValueParams = map[string][]string{}
 // the configured key), so requests from the tool would fail authorization.
 // The exclusion covers the entire write-classified subtree.
 var excludedPathRoots = []string{
+	"/internal",
 	"/v1/analytics/debug",
 	"/v1/analytics/api-keys",
 	"/v1/analytics/market-truth-source", // Tenant configuration, not analytics.
@@ -172,7 +229,18 @@ var excludedPathRoots = []string{
 	"/v1/analytics/saved-analyses",
 	"/v1/analytics/identity-spine",
 	"/v1/analytics/query/crashes",
+	"/v1/analytics/query/overview-calendar",
+	// Test sessions require a code. Claim review requires a human session.
+	"/v1/analytics/query/attribution-test-signals",
+	"/v1/analytics/attribution/claim-review",
+	// Findings are sentences for signed-in members. A key gets 403 and reads the facts.
+	"/v1/analytics/findings",
 	"/v1/analytics/query/steam-funnel",
+	"/v1/analytics/monitor-incident-acknowledgements",
+	"/v1/analytics/shared-channels",
+	"/v1/analytics/shared-definitions",
+	"/v1/analytics/shared-operations",
+	"/v1/analytics/apps/{app_id}/studio-briefs",
 	// The chart-note reads pass the api-key surface gate, but the analytics service's
 	// service layer refuses every api-key principal there: requireAnnotationCaller
 	// (internal/metadata/authorized_service.go) returns 403 "a console account is
@@ -198,9 +266,8 @@ var excludedPathSuffixes = []string{
 }
 
 // httpMethodKeys are the path-item keys the generator recognizes. GET routes
-// become tools; the rest are the write surface and are ignored. Any OTHER
-// path-item key (parameters, $ref, servers, ...) fails loudly because it could
-// change route semantics in ways this subset reader does not model.
+// become tools. The remaining methods are ignored. Path-level parameters
+// apply to the GET. Unknown keys such as $ref and servers fail generation.
 var httpMethodKeys = map[string]bool{
 	"get": true, "post": true, "put": true, "patch": true,
 	"delete": true, "head": true, "options": true, "trace": true,
@@ -213,10 +280,6 @@ var ignoredPathItemKeys = map[string]bool{"summary": true, "description": true}
 const (
 	parameterRefPrefix = "#/components/parameters/"
 	schemaRefPrefix    = "#/components/schemas/"
-
-	// maxAppendedDescription bounds the route-description tail appended to the
-	// tool description after the summary.
-	maxAppendedDescription = 400
 )
 
 // document is the OpenAPI subset the generator reads.
@@ -245,20 +308,33 @@ type parameter struct {
 }
 
 type schemaNode struct {
-	Ref  string `yaml:"$ref"`
-	Type string `yaml:"type"`
-	Enum []any  `yaml:"enum"`
+	Ref     string `yaml:"$ref"`
+	Type    string `yaml:"type"`
+	Enum    []any  `yaml:"enum"`
+	Minimum any    `yaml:"minimum"`
+	Maximum any    `yaml:"maximum"`
+	Default any    `yaml:"default"`
 }
 
 // Generate parses both vendored specs and derives the deterministic tool
-// roster: GET routes minus the excluded families, sorted by Path then Method,
-// parameters in spec order. overrides is keyed by "METHOD path"; every entry
-// must match a generated route (a stale entry is an error, so the map can
-// never silently rot). emptyValueParams (same keying, values are query
-// parameter names) marks parameters with spec-defined explicit-empty
-// semantics; it is validated with the same fail-loud posture — see
-// applyEmptyValueParams.
+// roster using the repository's embedded descriptions.yaml.
 func Generate(queryYAML, metadataYAML []byte, overrides map[string]string, emptyValueParams map[string][]string) ([]tools.ToolSpec, error) {
+	descriptions, err := DefaultDescriptions()
+	if err != nil {
+		return nil, err
+	}
+	return GenerateWithDescriptions(queryYAML, metadataYAML, overrides, emptyValueParams, descriptions)
+}
+
+// GenerateWithDescriptions parses both vendored specs and derives the
+// deterministic tool roster: GET routes minus the excluded families, sorted by
+// Path then Method, parameters in spec order. Names, types, enums, integer
+// bounds, and requiredness come from the OpenAPI specs; all tool and parameter
+// descriptions come from descriptions (missing or stale entries fail loudly).
+func GenerateWithDescriptions(queryYAML, metadataYAML []byte, overrides map[string]string, emptyValueParams map[string][]string, descriptions *Descriptions) ([]tools.ToolSpec, error) {
+	if descriptions == nil {
+		return nil, fmt.Errorf("tool descriptions must not be nil")
+	}
 	type sourceSpec struct {
 		label string
 		data  []byte
@@ -271,13 +347,17 @@ func Generate(queryYAML, metadataYAML []byte, overrides map[string]string, empty
 	var specs []tools.ToolSpec
 	seenRoutes := map[string]string{} // "METHOD path" -> source label
 	usedOverrides := map[string]bool{}
+	usedTools := map[string]bool{}
+	usedShared := map[string]bool{}
+	usedFilterTools := map[string]bool{}
+	usedFilterMeanings := map[string]bool{}
 
 	for _, src := range sources {
 		var doc document
 		if err := yaml.Unmarshal(src.data, &doc); err != nil {
 			return nil, fmt.Errorf("%s: parse YAML: %w", src.label, err)
 		}
-		fromDoc, err := deriveFromDocument(&doc, src.label, overrides, usedOverrides)
+		fromDoc, err := deriveFromDocument(&doc, src.label, overrides, usedOverrides, descriptions, usedTools, usedShared, usedFilterTools, usedFilterMeanings)
 		if err != nil {
 			return nil, err
 		}
@@ -295,6 +375,10 @@ func Generate(queryYAML, metadataYAML []byte, overrides map[string]string, empty
 		if !usedOverrides[key] {
 			return nil, fmt.Errorf("override entry %q matched no generated route (stale override?)", key)
 		}
+	}
+
+	if err := checkUnusedDescriptions(descriptions, usedTools, usedShared, usedFilterTools, usedFilterMeanings); err != nil {
+		return nil, err
 	}
 
 	sort.Slice(specs, func(i, j int) bool {
@@ -316,6 +400,53 @@ func Generate(queryYAML, metadataYAML []byte, overrides map[string]string, empty
 		return nil, err
 	}
 	return specs, nil
+}
+
+func checkUnusedDescriptions(descriptions *Descriptions, usedTools, usedShared, usedFilterTools, usedFilterMeanings map[string]bool) error {
+	toolNames := make([]string, 0, len(descriptions.Tools))
+	for name := range descriptions.Tools {
+		toolNames = append(toolNames, name)
+	}
+	sort.Strings(toolNames)
+	for _, name := range toolNames {
+		if !usedTools[name] {
+			return fmt.Errorf("descriptions entry for tool %q matched no generated route (stale description?)", name)
+		}
+	}
+
+	sharedNames := make([]string, 0, len(descriptions.SharedParams))
+	for name := range descriptions.SharedParams {
+		sharedNames = append(sharedNames, name)
+	}
+	sort.Strings(sharedNames)
+	for _, name := range sharedNames {
+		if !usedShared[name] {
+			return fmt.Errorf("descriptions shared_params entry %q matched no parameter (stale shared description?)", name)
+		}
+	}
+
+	filterToolNames := make([]string, 0, len(descriptions.FilterTools))
+	for name := range descriptions.FilterTools {
+		filterToolNames = append(filterToolNames, name)
+	}
+	sort.Strings(filterToolNames)
+	for _, name := range filterToolNames {
+		if !usedFilterTools[name] {
+			return fmt.Errorf("descriptions filter_tools entry %q matched no generated tool filters parameter (stale entry?)", name)
+		}
+	}
+
+	filterMeaningNames := make([]string, 0, len(descriptions.FilterMeanings))
+	for name := range descriptions.FilterMeanings {
+		filterMeaningNames = append(filterMeaningNames, name)
+	}
+	sort.Strings(filterMeaningNames)
+	for _, name := range filterMeaningNames {
+		if !usedFilterMeanings[name] {
+			return fmt.Errorf("descriptions filter_meanings entry %q matched no filter_tools entry (stale meaning?)", name)
+		}
+	}
+	return nil
 }
 
 // applyEmptyValueParams sets ForwardExplicitEmpty on exactly the (route, query
@@ -367,7 +498,7 @@ func applyEmptyValueParams(specs []tools.ToolSpec, emptyValueParams map[string][
 	return nil
 }
 
-func deriveFromDocument(doc *document, label string, overrides map[string]string, usedOverrides map[string]bool) ([]tools.ToolSpec, error) {
+func deriveFromDocument(doc *document, label string, overrides map[string]string, usedOverrides map[string]bool, descriptions *Descriptions, usedTools, usedShared, usedFilterTools, usedFilterMeanings map[string]bool) ([]tools.ToolSpec, error) {
 	// Deterministic iteration: visit paths in sorted order so error messages
 	// (first failure wins) are stable run-to-run.
 	paths := make([]string, 0, len(doc.Paths))
@@ -378,6 +509,9 @@ func deriveFromDocument(doc *document, label string, overrides map[string]string
 
 	var specs []tools.ToolSpec
 	for _, path := range paths {
+		if isExcludedPath(path) {
+			continue
+		}
 		item := doc.Paths[path]
 		keys := make([]string, 0, len(item))
 		for key := range item {
@@ -385,20 +519,17 @@ func deriveFromDocument(doc *document, label string, overrides map[string]string
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			if ignoredPathItemKeys[key] {
+			if ignoredPathItemKeys[key] || key == "parameters" {
 				continue
 			}
 			if !httpMethodKeys[key] {
-				return nil, fmt.Errorf("%s: path %s has unsupported path-item key %q (only HTTP methods are modeled; path-level parameters/$ref are not)", label, path, key)
+				return nil, fmt.Errorf("%s: path %s has unsupported path-item key %q (only HTTP methods and parameters are modeled; path-level $ref/servers are not)", label, path, key)
 			}
 		}
 
 		getNode, ok := item["get"]
 		if !ok {
 			continue // non-GET-only path: the write surface, ignored by design.
-		}
-		if isExcludedPath(path) {
-			continue
 		}
 
 		var op operation
@@ -411,12 +542,25 @@ func deriveFromDocument(doc *document, label string, overrides map[string]string
 			return nil, fmt.Errorf("%s: %w", label, err)
 		}
 
-		description, err := toolDescription(op.Summary, op.Description)
+		toolDesc, ok := descriptions.Tools[name]
+		if !ok {
+			return nil, fmt.Errorf("%s: GET %s (%s): missing tool description in descriptions.yaml", label, path, name)
+		}
+		usedTools[name] = true
+
+		description, err := validateToolDescription(toolDesc.Description)
 		if err != nil {
-			return nil, fmt.Errorf("%s: GET %s: %w", label, path, err)
+			return nil, fmt.Errorf("%s: GET %s (%s): %w", label, path, name, err)
 		}
 
-		params, err := resolveParameters(doc, path, op.Parameters)
+		var pathParams []yaml.Node
+		if pathParamsNode, ok := item["parameters"]; ok {
+			if err := pathParamsNode.Decode(&pathParams); err != nil {
+				return nil, fmt.Errorf("%s: GET %s: decode path parameters: %w", label, path, err)
+			}
+		}
+
+		params, err := resolveParameters(doc, path, name, pathParams, op.Parameters, descriptions, toolDesc.Params, usedShared, usedFilterTools, usedFilterMeanings)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", label, err)
 		}
@@ -489,20 +633,15 @@ func snakeCase(s string) string {
 	return b.String()
 }
 
-// toolDescription builds the model-facing description: the summary (with a
-// terminal period), the "Read-only." marker, then the route description
-// truncated to maxAppendedDescription runes when present.
-func toolDescription(summary, description string) (string, error) {
-	s := collapseWhitespace(summary)
+// validateToolDescription normalizes and validates a tool description from
+// descriptions.yaml: non-empty and at most MaxToolDescriptionRunes runes.
+func validateToolDescription(raw string) (string, error) {
+	s := collapseWhitespace(raw)
 	if s == "" {
-		return "", fmt.Errorf("route has no summary (the tool description starts with it)")
+		return "", fmt.Errorf("empty tool description in descriptions.yaml")
 	}
-	if !strings.HasSuffix(s, ".") {
-		s += "."
-	}
-	s += " Read-only."
-	if d := collapseWhitespace(description); d != "" {
-		s += " " + truncateRunes(d, maxAppendedDescription)
+	if n := utf8.RuneCountInString(s); n > MaxToolDescriptionRunes {
+		return "", fmt.Errorf("tool description is %d characters, max %d", n, MaxToolDescriptionRunes)
 	}
 	return s, nil
 }
@@ -511,38 +650,117 @@ func collapseWhitespace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func truncateRunes(s string, max int) string {
-	if utf8.RuneCountInString(s) <= max {
-		return s
+// resolveParameters resolves path-level and operation-level parameter lists
+// into ParamSpecs in spec order. An operation may override a parameter with
+// the same name and location. MCP arguments cannot represent two locations
+// using the same name, so reject that collision.
+func resolveParameters(doc *document, path, toolName string, pathNodes []yaml.Node, opNodes []yaml.Node, descriptions *Descriptions, toolParams map[string]string, usedShared, usedFilterTools, usedFilterMeanings map[string]bool) ([]tools.ParamSpec, error) {
+	type resolvedParam struct {
+		spec   tools.ParamSpec
+		schema *schemaNode
 	}
-	runes := []rune(s)
-	return strings.TrimRight(string(runes[:max]), " ") + "…"
-}
+	decodeList := func(nodes []yaml.Node) ([]resolvedParam, error) {
+		var list []resolvedParam
+		seen := map[string]bool{}
+		for i := range nodes {
+			var p parameter
+			if err := nodes[i].Decode(&p); err != nil {
+				return nil, fmt.Errorf("GET %s: decode parameter %d: %w", path, i, err)
+			}
+			resolved, err := resolveParameterRef(doc, path, &p)
+			if err != nil {
+				return nil, err
+			}
+			spec, schema, err := parameterToSpec(doc, path, resolved)
+			if err != nil {
+				return nil, err
+			}
+			if seen[spec.Name] {
+				return nil, fmt.Errorf("GET %s: duplicate parameter %q", path, spec.Name)
+			}
+			seen[spec.Name] = true
+			list = append(list, resolvedParam{spec: spec, schema: schema})
+		}
+		return list, nil
+	}
 
-// resolveParameters resolves an operation's parameter list into ParamSpecs,
-// in spec order, validating every construct it touches.
-func resolveParameters(doc *document, path string, nodes []yaml.Node) ([]tools.ParamSpec, error) {
-	var params []tools.ParamSpec
-	seen := map[string]bool{}
+	pathSpecs, err := decodeList(pathNodes)
+	if err != nil {
+		return nil, err
+	}
+	opSpecs, err := decodeList(opNodes)
+	if err != nil {
+		return nil, err
+	}
 
-	for i := range nodes {
-		var p parameter
-		if err := nodes[i].Decode(&p); err != nil {
-			return nil, fmt.Errorf("GET %s: decode parameter %d: %w", path, i, err)
+	merged := make([]resolvedParam, 0, len(pathSpecs)+len(opSpecs))
+	indexByName := map[string]int{}
+	for _, rp := range pathSpecs {
+		indexByName[rp.spec.Name] = len(merged)
+		merged = append(merged, rp)
+	}
+	for _, rp := range opSpecs {
+		if idx, exists := indexByName[rp.spec.Name]; exists {
+			if merged[idx].spec.In != rp.spec.In {
+				return nil, fmt.Errorf("GET %s: parameter %q has conflicting locations", path, rp.spec.Name)
+			}
+			merged[idx] = rp
+		} else {
+			indexByName[rp.spec.Name] = len(merged)
+			merged = append(merged, rp)
 		}
-		resolved, err := resolveParameterRef(doc, path, &p)
-		if err != nil {
-			return nil, err
+	}
+
+	usedToolParams := map[string]bool{}
+	params := make([]tools.ParamSpec, len(merged))
+	for i, rp := range merged {
+		var rawDesc string
+		if rp.spec.Name == "filters" && len(descriptions.FilterTools) > 0 {
+			if _, dupOverride := toolParams["filters"]; dupOverride {
+				return nil, fmt.Errorf("GET %s (%s): parameter \"filters\" is governed by filter_tools and must not also set params.filters", path, toolName)
+			}
+			entry, ok := descriptions.FilterTools[toolName]
+			if !ok {
+				return nil, fmt.Errorf("GET %s (%s): parameter \"filters\" is missing from filter_tools in descriptions.yaml", path, toolName)
+			}
+			if strings.TrimSpace(entry.SpecLine) == "" {
+				return nil, fmt.Errorf("GET %s (%s): filter_tools entry is missing spec_line", path, toolName)
+			}
+			meaningDesc, ok := descriptions.FilterMeanings[entry.Meaning]
+			if !ok {
+				return nil, fmt.Errorf("GET %s (%s): filter_tools meaning %q is not defined in filter_meanings", path, toolName, entry.Meaning)
+			}
+			rawDesc = meaningDesc
+			usedFilterTools[toolName] = true
+			usedFilterMeanings[entry.Meaning] = true
+		} else if overrideDesc, ok := toolParams[rp.spec.Name]; ok {
+			rawDesc = overrideDesc
+			usedToolParams[rp.spec.Name] = true
+		} else if sharedDesc, sharedOK := descriptions.SharedParams[rp.spec.Name]; sharedOK {
+			rawDesc = sharedDesc
+			usedShared[rp.spec.Name] = true
+		} else {
+			return nil, fmt.Errorf("GET %s (%s): parameter %q has no description in descriptions.yaml", path, toolName, rp.spec.Name)
 		}
-		spec, err := parameterToSpec(doc, path, resolved)
-		if err != nil {
-			return nil, err
+		desc := collapseWhitespace(rawDesc)
+		if desc == "" {
+			return nil, fmt.Errorf("GET %s (%s): parameter %q has an empty description in descriptions.yaml", path, toolName, rp.spec.Name)
 		}
-		if seen[spec.Name] {
-			return nil, fmt.Errorf("GET %s: duplicate parameter %q", path, spec.Name)
+		rp.spec.Description = appendIntegerRange(desc, rp.schema)
+		params[i] = rp.spec
+	}
+
+	if len(toolParams) > 0 {
+		names := make([]string, 0, len(toolParams))
+		for name := range toolParams {
+			names = append(names, name)
 		}
-		seen[spec.Name] = true
-		params = append(params, spec)
+		sort.Strings(names)
+		for _, name := range names {
+			if !usedToolParams[name] {
+				return nil, fmt.Errorf("GET %s (%s): descriptions.yaml param override %q matched no parameter (stale entry?)", path, toolName, name)
+			}
+		}
 	}
 
 	if err := validatePathPlaceholders(path, params); err != nil {
@@ -576,53 +794,92 @@ func resolveParameterRef(doc *document, path string, p *parameter) (*parameter, 
 	return &resolved, nil
 }
 
-// parameterToSpec validates a resolved parameter and converts it to ParamSpec.
-func parameterToSpec(doc *document, path string, p *parameter) (tools.ParamSpec, error) {
+// parameterToSpec validates a resolved parameter and converts it to ParamSpec
+// along with its resolved schema node (so integer bounds can be appended after
+// looking up the description text).
+func parameterToSpec(doc *document, path string, p *parameter) (tools.ParamSpec, *schemaNode, error) {
 	var zero tools.ParamSpec
 	if p.Name == "" {
-		return zero, fmt.Errorf("GET %s: parameter has no name", path)
+		return zero, nil, fmt.Errorf("GET %s: parameter has no name", path)
 	}
 	if p.In != "query" && p.In != "path" {
-		return zero, fmt.Errorf("GET %s: parameter %q has unsupported location in:%q (only query and path are supported)", path, p.Name, p.In)
+		return zero, nil, fmt.Errorf("GET %s: parameter %q has unsupported location in:%q (only query and path are supported)", path, p.Name, p.In)
 	}
 	if p.In == "path" && !p.Required {
-		return zero, fmt.Errorf("GET %s: path parameter %q must be required:true", path, p.Name)
+		return zero, nil, fmt.Errorf("GET %s: path parameter %q must be required:true", path, p.Name)
 	}
 	if p.Schema == nil {
-		return zero, fmt.Errorf("GET %s: parameter %q has no schema", path, p.Name)
+		return zero, nil, fmt.Errorf("GET %s: parameter %q has no schema", path, p.Name)
 	}
 
 	schema, err := resolveSchemaRef(doc, path, p.Name, p.Schema)
 	if err != nil {
-		return zero, err
+		return zero, nil, err
 	}
 	if schema.Type != "string" && schema.Type != "integer" && schema.Type != "boolean" {
-		return zero, fmt.Errorf("GET %s: parameter %q has unsupported schema type %q (only scalar string/integer/boolean parameters are supported)", path, p.Name, schema.Type)
+		return zero, nil, fmt.Errorf("GET %s: parameter %q has unsupported schema type %q (only scalar string/integer/boolean parameters are supported)", path, p.Name, schema.Type)
 	}
 
 	var enum []string
+	var intEnum []int
 	if len(schema.Enum) > 0 {
-		if schema.Type != "string" {
-			return zero, fmt.Errorf("GET %s: parameter %q has a non-string enum (type %q) — unsupported", path, p.Name, schema.Type)
-		}
-		enum = make([]string, len(schema.Enum))
-		for i, v := range schema.Enum {
-			s, ok := v.(string)
-			if !ok {
-				return zero, fmt.Errorf("GET %s: parameter %q has a non-string enum value %v (%T)", path, p.Name, v, v)
+		switch schema.Type {
+		case "string":
+			enum = make([]string, len(schema.Enum))
+			for i, v := range schema.Enum {
+				s, ok := v.(string)
+				if !ok {
+					return zero, nil, fmt.Errorf("GET %s: parameter %q has a non-string enum value %v (%T)", path, p.Name, v, v)
+				}
+				enum[i] = s
 			}
-			enum[i] = s
+		case "integer":
+			intEnum = make([]int, len(schema.Enum))
+			for i, v := range schema.Enum {
+				n, ok := v.(int)
+				if !ok {
+					return zero, nil, fmt.Errorf("GET %s: parameter %q has a non-integer enum value %v (%T)", path, p.Name, v, v)
+				}
+				intEnum[i] = n
+			}
+		default:
+			return zero, nil, fmt.Errorf("GET %s: parameter %q has an unsupported enum type %q", path, p.Name, schema.Type)
 		}
 	}
 
 	return tools.ParamSpec{
-		Name:        p.Name,
-		In:          p.In,
-		Required:    p.Required,
-		Type:        schema.Type,
-		Description: collapseWhitespace(p.Description),
-		Enum:        enum,
-	}, nil
+		Name:     p.Name,
+		In:       p.In,
+		Required: p.Required,
+		Type:     schema.Type,
+		Enum:     enum,
+		IntEnum:  intEnum,
+	}, schema, nil
+}
+
+// appendIntegerRange appends the complete integer range (and default, when
+// declared) from the OpenAPI schema unless the text already names both bounds.
+func appendIntegerRange(description string, schema *schemaNode) string {
+	if low, high, ok := integerRange(schema); ok && !(names(description, low) && names(description, high)) {
+		description = strings.TrimSpace(fmt.Sprintf("%s Allowed values range from %d to %d inclusive.", description, low, high))
+		if value, ok := schema.Default.(int); ok && !names(description, value) {
+			description += fmt.Sprintf(" The default is %d.", value)
+		}
+	}
+	return description
+}
+
+// integerRange is the complete range of an integer. Type assertions distinguish
+// absent values from explicit zeroes.
+func integerRange(schema *schemaNode) (low, high int, ok bool) {
+	low, hasLow := schema.Minimum.(int)
+	high, hasHigh := schema.Maximum.(int)
+	return low, high, schema.Type == "integer" && hasLow && hasHigh
+}
+
+// names says whether a text has a number in it, as a number of its own.
+func names(text string, number int) bool {
+	return slices.Contains(strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsDigit(r) }), strconv.Itoa(number))
 }
 
 // resolveSchemaRef resolves a parameter schema's $ref, which must point under
@@ -716,6 +973,16 @@ func Render(specs []tools.ToolSpec) ([]byte, error) {
 							b.WriteString(", ")
 						}
 						fmt.Fprintf(&b, "%q", e)
+					}
+					b.WriteString("}")
+				}
+				if len(p.IntEnum) > 0 {
+					fmt.Fprintf(&b, ", IntEnum: []int{")
+					for i, e := range p.IntEnum {
+						if i > 0 {
+							b.WriteString(", ")
+						}
+						fmt.Fprintf(&b, "%d", e)
 					}
 					b.WriteString("}")
 				}

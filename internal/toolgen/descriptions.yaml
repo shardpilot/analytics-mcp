@@ -1,0 +1,313 @@
+# Agent-facing descriptions for the 45 Analytics MCP read tools.
+#
+# toolgen takes route names, parameter types, enums, integer bounds, and
+# requiredness from the vendored OpenAPI specs, and takes every tool and
+# parameter description from this file. Missing or stale entries fail toolgen.
+# Every tool description is at most 300 characters.
+
+shared_params:
+  workspace_id: "Workspace ID; default scope if omitted."
+  app_id: "App ID; default scope if omitted."
+  environment_id: "Environment ID; default scope if omitted."
+  from: "Range start (RFC3339 inclusive; with to, max 366d)."
+  to: "Range end (RFC3339 exclusive; with from)."
+  window: "Lookback preset (ignored with from/to)."
+  segment_id: "Saved segment ID (not with segment_key)."
+  segment_key: "Saved segment key (not with segment_id)."
+  breakdown: "Breakdown dimension or prop:<key>."
+  limit: "Max rows."
+  source: "Event source filter."
+  status: "Status filter."
+  cursor: "next_cursor from prior page of same query."
+  event_name: "Exact event name filter."
+  monitor_key: "Lowercase monitor key."
+  dashboard_key: "Lowercase dashboard key."
+  severity: "Severity filter."
+  state: "Evaluation state filter."
+  mode: "classic (exact day N) or rolling (within N days); default classic."
+  cohort_window: "Cohort-start window (7d/30d, default 7d), shifted back by max bucket_days."
+  bucket_days: "Return day offsets (1..30, up to 8, e.g. 1,7)."
+  start_event: "Cohort start event name."
+  return_event: "Return event name."
+  expected_reporting_calendar_revision: "Min reporting calendar revision (0=any; classic mode only; 503 if behind)."
+  currency: "Currency code filter (e.g. USD); omit to sum all."
+
+# Filter matching semantics for every tool with a `filters` parameter.
+# Each tool maps to one of three shared phrases and its vendored OpenAPI line.
+filter_meanings:
+  session: "Filters sessions by their first event; later events in a selected session still count (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values."
+  player: "Filters players by their entry event (cohort-start or first step-1); later activity still counts (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values."
+  event: "Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values."
+
+filter_tools:
+  get_runtime_engagement:
+    meaning: session
+    spec_line: "openapi/analytics-query.v1.yaml:4796"
+  get_runtime_new_users:
+    meaning: session
+    spec_line: "openapi/analytics-query.v1.yaml:4796"
+  get_runtime_new_vs_returning:
+    meaning: session
+    spec_line: "openapi/analytics-query.v1.yaml:4796"
+  get_runtime_retention:
+    meaning: player
+    spec_line: "openapi/analytics-query.v1.yaml:4767"
+  get_runtime_retention_grid:
+    meaning: player
+    spec_line: "openapi/analytics-query.v1.yaml:4767"
+  get_runtime_funnel:
+    meaning: player
+    spec_line: "openapi/analytics-query.v1.yaml:4768"
+  get_event_segmentation:
+    meaning: event
+    spec_line: "openapi/analytics-query.v1.yaml:4772"
+  get_runtime_monetization:
+    meaning: event
+    spec_line: "openapi/analytics-query.v1.yaml:4772"
+  get_runtime_ad_revenue:
+    meaning: event
+    spec_line: "openapi/analytics-query.v1.yaml:2638"
+  query_pack_metric:
+    meaning: event
+    spec_line: "openapi/analytics-query.v1.yaml:3274"
+
+tools:
+  list_app_shared_rules:
+    description: "List shared alert rules reaching one app, with conditions, origin, evaluation state, and local overrides. Group origins return a group ID, not a name. Read-only."
+
+  get_available_packs:
+    description: "List all selectable analytics packs, including disabled ones. Pass scope for enabled status, or omit all three scope fields for the unscoped list; use list_pack_catalog for enabled metrics. Read-only."
+    params:
+      workspace_id: "Workspace ID; omit all 3 scope fields for unscoped list, or set any to use default scope."
+      app_id: "App ID; omit all 3 scope fields for unscoped list, or set any to compute enabled status."
+      environment_id: "Environment ID; omit all 3 scope fields for unscoped list, or set any to use default scope."
+
+  list_dashboard_digests:
+    description: "List scheduled dashboard digests and latest delivery results for one app environment. Schedule and delivery status only, not chart data. Read-only."
+
+  list_dashboards:
+    description: "List saved dashboard definitions (keys, titles, cards), newest first. Metadata only—call preview_dashboard for chart numbers. Read-only."
+    params:
+      owned: "Visibility filter: mine, org, or standard shared boards; omit for all visible."
+      hidden: "True (app admins) lists hidden shared boards; keep unchanged across pages."
+
+  get_dashboard:
+    description: "Read one dashboard definition and its card specs by dashboard_key. Metadata only—call preview_dashboard for metric rows. Read-only."
+
+  preview_dashboard:
+    description: "Run all cards of one active dashboard and return aggregate numbers, series, and card states. Active dashboards only; overrides apply per call without saving. Read-only."
+    params:
+      from: "Window override start (RFC3339 UTC; with to)."
+      to: "Window override end (RFC3339 UTC; with from)."
+      segment_key: "Segment key override; fills only cards without their own segment."
+      platform: "Single case-sensitive platform filter for this preview."
+      app_version: "Single case-sensitive app version filter for this preview."
+      country: "Single case-sensitive country filter for this preview."
+
+  list_raw_export_jobs:
+    description: "List raw event export jobs and status metadata (state, windows, manifest counts). Never returns download URLs or raw payloads. Read-only."
+    params:
+      workspace_id: "Workspace ID; default scope if omitted (must match your tenant)."
+
+  get_raw_export_job:
+    description: "Read status, effective clamped window, error detail, and sealed manifest summary for one raw export job. Metadata only—no download URLs. Read-only."
+    params:
+      job_id: "Opaque server-generated export job ID."
+      workspace_id: "Workspace ID; default scope if omitted (must match your tenant)."
+
+  list_market_watchlist:
+    description: "List competitor apps and store-chart buckets watched for rank changes. Watchlist config only; call list_signals for actual rank-change alerts. Read-only."
+
+  list_monitor_incidents:
+    description: "List monitor incidents (status, severity, timestamps, latest state). Opening-time from/to bounds are required with cursor_opened_at and cursor_incident_key. Read-only."
+    params:
+      from: "Inclusive opening-time bound (RFC3339; with to)."
+      to: "Exclusive opening-time bound (RFC3339; with from)."
+      cursor_opened_at: "Last row's opened_at for paging; requires cursor_incident_key, from, to."
+      cursor_incident_key: "Last row's incident_key for paging; requires cursor_opened_at, from, to."
+
+  get_monitor_incident_timeline:
+    description: "Read the audit timeline (open, acknowledge, resolve transitions) for one monitor incident. Persisted transitions only, not metric evaluations. Read-only."
+    params:
+      incident_key: "Server-generated monitor incident key."
+
+  list_monitors:
+    description: "List alert monitor definitions (keys, thresholds, targets, status). Config only—call get_monitor_status_summary or list_monitor_evaluations for breach status. Read-only."
+    params:
+      saved_analysis_id: "Filter monitors attached to one saved analysis."
+      dashboard_key: "Filter monitors attached to one dashboard."
+      card_key: "Filter monitors attached to one dashboard card."
+
+  get_monitor_status_summary:
+    description: "Summarize current status across active monitors (ok, breached, unavailable, error, no_recent_history) with totals and latest readings. limit caps rows, not totals. Read-only."
+    params:
+      window: "Lookback window preset."
+
+  get_monitor_escalation_policy:
+    description: "Read one monitor's escalation re-notify intervals (0 = off per severity), max re-notifies, and sink switch point. Returns 404 if none is set. Read-only."
+
+  get_monitor_evaluation:
+    description: "Evaluate one active monitor live against its dashboard card, returning current value, threshold, and breach state. Draft/archived monitors return state=unavailable. Read-only."
+
+  list_monitor_evaluations:
+    description: "Read past monitor evaluation history (values, states, severity, timestamps). Call get_monitor_evaluation for a live check now. Read-only."
+    params:
+      window: "Lookback window preset."
+
+  list_monitor_sink_routes:
+    description: "List primary and escalation notification sink routes for one monitor. Zero primary routes means scope-level sinks are used. Read-only."
+
+  list_notification_sinks:
+    description: "List notification destinations (masked webhook host and last4, status). Never returns secrets; pass include=last_delivery for delivery status. Read-only."
+    params:
+      include: "Pass last_delivery to include latest delivery status."
+
+  list_observed_events:
+    description: "List unmapped observed events (name, source, schema version, volume, plan status), top 500 by volume. Aggregates only, never raw payloads. Read-only."
+    params:
+      window: "Preset (7d, 30d, 90d, or custom; default 7d). custom requires from and to."
+      from: "RFC3339 inclusive start; only with window=custom."
+      to: "RFC3339 exclusive end (max 366d); only with window=custom."
+
+  list_pack_catalog:
+    description: "List enabled analytics packs, metric keys, compatible aggregations, and dimensions for this app environment. Call before query_pack_metric to get valid keys. Read-only."
+
+  get_acquisition_report:
+    description: "Read daily installs, revenue, ad spend, and ROAS/CPI by campaign, ad, or creative. If coverage hides a ratio, say so; never infer or report 0. Spans 1-31 account dates. Read-only."
+    params:
+      from_day: "First account date (YYYY-MM-DD, inclusive)."
+      through_day: "End account date (YYYY-MM-DD, exclusive; 1-31 days)."
+      horizon_days: "Revenue horizon in UTC days from install (1, 7, or 30; default 7)."
+      grain: "Reporting level: campaign (default), ad, or creative."
+      replay_click_days: "Optional alternative click window (pair with replay_view_hours at campaign grain)."
+      replay_view_hours: "Optional alternative view window (pair with replay_click_days at campaign grain)."
+
+  get_runtime_ad_revenue:
+    description: "Read blended ARPDAU (IAP + modeled ad revenue) and all-spend efficiency ratio. Modeled ad revenue is always separate from verified IAP; efficiency uses rolling window only. Read-only."
+    params:
+      window: "Rolling lookback window (7d, 30d, or 90d; default 30d)."
+      currency: "Optional echo of workspace reporting currency; omit to use default (mismatches 400)."
+
+  get_runtime_engagement:
+    description: "Read DAU, WAU, MAU, stickiness, sessions, and playtime KPIs with daily series. Active users count distinct actors with sessions in the window. Read-only."
+
+  get_event_segmentation:
+    description: "Count events over time, optionally filtered or broken down by dimension or prop:<key>. prop:<key> requires event_name; limit caps top-N values, not time buckets. Read-only."
+    params:
+      from: "Range start (RFC3339 inclusive; with to, max 366 buckets)."
+      interval: "Bucket size (hour or day). Default: hour for 24h or <=2d custom, else day."
+      breakdown: "Dimension (country, platform, event_name, app_version, etc.) or prop:<key> (needs event_name)."
+      limit: "Max top-N breakdown values."
+
+  get_runtime_fact_dimension_values:
+    description: "List values for a filterable dimension. Filter syntax: dim:op:v1,v2|... (in/not_in; pipe, no ';'; case-sensitive, no ':' in values; <=5 clauses, 1/dim, <=50 vals/clause, <=96B/val, <=512B; pre-start returns before_valid_from or clamps to filtered_from). Read-only."
+    params:
+      fact_family: "Pack fact family key from list_pack_catalog."
+      dimension_key: "Filterable dimension key on that fact family."
+      window: "Lookback window preset."
+      prefix: "Case-insensitive prefix to narrow returned values."
+
+  get_runtime_first_days:
+    description: "Read new players' first-24h progression steps and return rates automatically, without setup. Window adapts to app volume (up to 28d, 7d, or 1d). Read-only."
+
+  get_runtime_funnel:
+    description: "Measure ordered step-by-step actor conversion across 2 to 20 comma-separated steps. Conversion window spans the selected range; do not pass fewer than 2 events. Read-only."
+    params:
+      steps: "Comma-separated ordered event names (2 to 20, e.g. app.opened,tutorial_complete,purchase)."
+      limit: "Top-N breakdown series (1-200, default 100; requires breakdown)."
+
+  get_runtime_monetization:
+    description: "Read verified IAP revenue, ARPU, ARPPU, ARPDAU, AOV, payer conversion, and LTV, plus optional breakdown. Server-verified purchases only—use get_runtime_ad_revenue for ads. Read-only."
+    params:
+      breakdown: "Optional breakdown: product, platform, or country."
+      limit: "Max breakdown rows (ignored without breakdown)."
+
+  get_runtime_new_users:
+    description: "Count newly acquired players per day and across the range, matching new players in get_runtime_new_vs_returning. A player is new on their first recorded session. Read-only."
+
+  get_runtime_new_vs_returning:
+    description: "Split daily and total active players into new vs returning. New + returning equals get_runtime_engagement active players under the same filters; older accounts count as returning. Read-only."
+
+  query_pack_metric:
+    description: "Query totals, daily series, and optional breakdown for any pack metric_key. Call list_pack_catalog first—engagement and monetization use their own tools. Read-only."
+    params:
+      metric_key: "Pack metric key from list_pack_catalog (case-insensitive)."
+      agg: "Optional aggregation from metric's compatible_aggregations."
+      breakdown: "Declared dimension key on this metric's fact."
+      limit: "Max top-N breakdown rows (ignored without breakdown)."
+      segment_key: "Saved segment key (actor filter, ANDed with filters)."
+
+  get_runtime_play_store_metrics:
+    description: "Read daily Google Play device installs, uninstalls, and active device installs. Missing days have no report yet (zeros are explicit); Play reports carry no revenue. Read-only."
+    params:
+      window: "Whole UTC days ending today (24h, 7d, 30d; default 30d)."
+      from: "Inclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with to, max 366d)."
+      to: "Exclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with from)."
+
+  get_runtime_property_distribution:
+    description: "Read top values and counts for one approved top-level event property on one event_name. Nested paths and PII keys are rejected; check list_tracking_plan_properties first. Read-only."
+    params:
+      event_name: "Exact event name."
+      property_path: "Approved top-level property name (no nesting or props. prefix)."
+
+  get_runtime_retention:
+    description: "Read aggregate cohort retention curve (cohort_actors, retained_actors, rates) across bucket_days. Cohorts shift back by max bucket_days; use get_runtime_retention_grid for per-day rows. Read-only."
+    params:
+      from: "Cohort-start start (RFC3339 inclusive; with to)."
+      to: "Cohort-start end (RFC3339 exclusive; with from)."
+      limit: "Top-N breakdown series (1-200, default 100; requires breakdown)."
+      with_complement: "Include complement/total arms (requires segment, not breakdown)."
+
+  get_runtime_retention_grid:
+    description: "Read a per-cohort-day by return-day retention matrix (heatmap). Accepts preset cohort_window (7d or 30d) only—for custom from/to dates use get_runtime_retention. Read-only."
+
+  get_runtime_segment_preview:
+    description: "Preview an active saved segment's aggregate actor_count, event_count, and session_count. Never returns player lists; pass segment_id or segment_key, not both. Read-only."
+
+  get_runtime_steam_gtm:
+    description: "Read daily Steam store metrics (wishlist adds/deletes, units sold, visits, per-currency gross revenue) and optional breakdown. Custom from/to must be exact UTC midnight. Read-only."
+    params:
+      window: "Whole UTC days ending today (24h=today, 7d, 30d; default 30d)."
+      from: "Inclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with to; non-midnight 400)."
+      to: "Exclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with from; non-midnight 400)."
+      breakdown: "Optional breakdown: country, traffic_source, or source_kind."
+      limit: "Max breakdown rows (ignored without breakdown)."
+
+  get_shared_rule_environment:
+    description: "Read which environment an app's shared alert rules target (confirmed environment or waiting state). Read-only."
+
+  list_segments:
+    description: "List saved segment definitions (keys, IDs, status, rules). Metadata only—call get_runtime_segment_preview for audience counts. Read-only."
+    params:
+      environment_id: "Environment ID; omit to list across environments, or pass one to filter."
+
+  get_segment:
+    description: "Read one saved segment's full rule definition by segment_key. Metadata only—call get_runtime_segment_preview for actor counts. Read-only."
+    params:
+      segment_key: "Lowercase segment key."
+
+  list_signals:
+    description: "List analytics signals (monitor breaches, anomalies, rank changes, silence, quota alerts). Keyset paging (since_mutation_at + since_signal_key) requires order=asc. Read-only."
+    params:
+      kind: "Signal kind filter."
+      order: "desc (default, newest last_seen_at) or asc (oldest mutation_at, for keyset paging)."
+      since_mutation_at: "Last row's mutation_at (RFC3339); requires order=asc and since_signal_key."
+      since_signal_key: "Last row's signal_key; requires order=asc and since_mutation_at."
+
+  get_tracking_plan_activity:
+    description: "Check which planned events arrived in the last 24h, with volume, last-seen time, and property drift (up to 2,000 active/draft events). No property values. Read-only."
+
+  list_tracking_plan_events:
+    description: "List tracking-plan event definitions (names, sources, statuses). Planned schema only—call get_tracking_plan_activity or list_observed_events for live volume. Read-only."
+
+  list_tracking_plan_properties:
+    description: "List tracking-plan property definitions (scope, status, PII class). Use to find safe top-level keys before calling get_runtime_property_distribution. Read-only."
+    params:
+      scope: "Property scope filter."
+      pii_classification: "PII classification filter."
+
+  get_runtime_usage:
+    description: "Read current UTC month event usage, quota state, storage estimate, and per-app counts. Omit both app_id and environment_id for workspace-wide totals, or supply both. Read-only."
+    params:
+      app_id: "App ID; omit both app_id and environment_id for workspace-wide totals, or supply both."
+      environment_id: "Environment ID; omit both app_id and environment_id for workspace-wide totals, or supply both."

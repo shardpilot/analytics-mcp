@@ -68,18 +68,21 @@ func BuildInputSchema(spec ToolSpec) *jsonschema.Schema {
 				enum[i] = v
 			}
 			prop.Enum = enum
+		} else if len(param.IntEnum) > 0 {
+			enum := make([]any, len(param.IntEnum))
+			for i, v := range param.IntEnum {
+				enum[i] = v
+			}
+			prop.Enum = enum
 		}
 		if IsScopeParam(param.Name) {
 			if prop.Description == "" {
 				prop.Description = scopeParamBaseDescriptions[param.Name]
-			}
-			if prop.Description != "" {
-				prop.Description += " "
-			}
-			if param.Required {
-				prop.Description += scopeFallbackNote
-			} else {
-				prop.Description += scopeFreeNote
+				if param.Required {
+					prop.Description += " " + scopeFallbackNote
+				} else {
+					prop.Description += " " + scopeFreeNote
+				}
 			}
 		} else if param.Required {
 			required = append(required, param.Name)

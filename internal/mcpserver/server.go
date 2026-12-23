@@ -106,9 +106,11 @@ func registerTools(server *mcp.Server, client AnalyticsClient, scope DefaultScop
 //
 //	(a) unmarshals the arguments into a map (absent/null tolerated as empty);
 //	(b) applies the DefaultScope fallback for workspace_id/app_id/environment_id
-//	    (scoped mode when ANY scope param is supplied, required-only fill when
-//	    all are omitted — see applyScopeFallback) and reports missing scope
-//	    with the same friendly error the hand-written tools produced;
+//	    (required scope params always fill from DefaultScope when empty;
+//	    optional scope params fill only when the call names no scope at all,
+//	    except on all-optional scope trios like available-packs — see
+//	    applyScopeFallback) and reports missing scope with the same friendly
+//	    error the hand-written tools produced;
 //	(c) validates required parameters are present and non-empty, coercing
 //	    scalar values to strings (numbers/bools via strconv), validating
 //	    integer/boolean params against their declared type, and rejecting
@@ -149,21 +151,16 @@ func makeToolHandler(client AnalyticsClient, scope DefaultScope, spec tools.Tool
 		}
 
 		// Scope fallback for the declared workspace_id/app_id/environment_id
-		// params, decided per MODE rather than per param:
+		// params (see applyScopeFallback):
 		//
-		//   - ANY declared scope param non-empty after coercion → the caller
-		//     chose SCOPED mode: fill EVERY other declared-but-empty scope
-		//     param from the server default, regardless of spec-requiredness.
-		//     Optional-trio routes (e.g. available-packs) are all-or-nothing
-		//     scoped upstream, so forwarding a half-scope would be a
-		//     guaranteed 400; explicit-plus-default is exactly the per-call
-		//     override semantics required-trio routes already have.
-		//   - ALL declared scope params empty → the spec decides: required
-		//     scope params take the default (the classic fallback), while
-		//     spec-OPTIONAL ones stay empty because omission has real meaning
-		//     (available-packs' scope-free platform-roster mode) — silently
-		//     filling them would make that mode unreachable whenever a
-		//     default scope is configured.
+		//   - All-optional scope trio (available-packs: all 3 optional):
+		//     omitting all 3 keeps the scope-free platform-roster mode; naming
+		//     any one selects scoped mode and fills its siblings from default.
+		//   - Every other route: spec-required scope params fill from default
+		//     when empty as today; spec-optional scope params fill from default
+		//     ONLY when the caller named no scope at all, so a call that names
+		//     a scope itself (e.g. get_runtime_usage with workspace_id only, or
+		//     list_segments without environment_id) is taken as it is.
 		applyScopeFallback(spec, values, scope)
 
 		if errResult := requireParams(spec, values); errResult != nil {
@@ -217,23 +214,40 @@ func makeToolHandler(client AnalyticsClient, scope DefaultScope, spec tools.Tool
 }
 
 // applyScopeFallback fills empty declared scope-trio params from the server's
-// DefaultScope. See the call site in makeToolHandler for the full decision
-// table: any non-empty scope param selects scoped mode (fill ALL empty
-// declared scope params); all-empty falls back for spec-REQUIRED scope params
-// only, preserving the scope-free mode of optional-trio routes.
+// DefaultScope. On an all-optional 3-param trio (get_available_packs), omitting
+// all three keeps the scope-free mode while naming any one fills its siblings.
+// On every other route, required scope params always fill from DefaultScope
+// when empty, and optional scope params fill only when the caller named no
+// scope at all so explicit partial scopes (e.g. workspace-wide usage or
+// cross-environment segment listing) are taken as supplied.
 func applyScopeFallback(spec tools.ToolSpec, values map[string]string, scope DefaultScope) {
-	scopedMode := false
+	callerNamedScope := false
+	hasRequiredScope := false
+	scopeCount := 0
 	for _, param := range spec.Params {
-		if tools.IsScopeParam(param.Name) && values[param.Name] != "" {
-			scopedMode = true
-			break
+		if !tools.IsScopeParam(param.Name) {
+			continue
+		}
+		scopeCount++
+		if param.Required {
+			hasRequiredScope = true
+		}
+		if values[param.Name] != "" {
+			callerNamedScope = true
 		}
 	}
+	optionalTrio := !hasRequiredScope && scopeCount == 3
 	for _, param := range spec.Params {
 		if !tools.IsScopeParam(param.Name) || values[param.Name] != "" {
 			continue
 		}
-		if scopedMode || param.Required {
+		if param.Required {
+			values[param.Name] = strings.TrimSpace(scope.scopeFallback(param.Name))
+		} else if optionalTrio {
+			if callerNamedScope {
+				values[param.Name] = strings.TrimSpace(scope.scopeFallback(param.Name))
+			}
+		} else if !callerNamedScope {
 			values[param.Name] = strings.TrimSpace(scope.scopeFallback(param.Name))
 		}
 	}
