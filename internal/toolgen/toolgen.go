@@ -162,6 +162,7 @@ var excludedPathRoots = []string{
 	"/v1/analytics/identity-spine",
 	"/v1/analytics/query/crashes",
 	"/v1/analytics/query/overview-calendar",
+	"/v1/analytics/query/partner-report", // Partner reports require a signed-in Console user.
 	// Claim review requires a human session.
 	"/v1/analytics/attribution/claim-review",
 	// Findings are sentences for signed-in members. A key gets 403 and reads the facts.

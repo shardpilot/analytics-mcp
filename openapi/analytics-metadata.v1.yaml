@@ -7,13 +7,13 @@ paths:
         get:
             operationId: listAppSharedRules
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
@@ -27,19 +27,19 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -53,19 +53,19 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -89,7 +89,6 @@ paths:
                     enum:
                         - mine
                         - org
-                        - standard
                     type: string
                 - description: True (app admins) lists hidden shared boards; keep unchanged across pages.
                   in: query
@@ -127,19 +126,19 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -159,19 +158,19 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -227,7 +226,7 @@ paths:
                   required: false
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: false
@@ -275,19 +274,19 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -319,19 +318,19 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -410,19 +409,19 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -445,19 +444,19 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -520,19 +519,19 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -552,19 +551,19 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -584,25 +583,25 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Lookback window preset.
+                - description: Lookback preset.
                   in: query
                   name: window
                   required: false
@@ -646,19 +645,19 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -672,25 +671,25 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Lookback window preset.
+                - description: Lookback preset.
                   in: query
                   name: window
                   required: false
@@ -739,19 +738,19 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -791,19 +790,19 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -840,13 +839,13 @@ paths:
         get:
             operationId: getSharedRuleEnvironment
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: false
@@ -860,13 +859,13 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
@@ -911,19 +910,19 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -937,22 +936,28 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
+                  schema:
+                    type: string
+                - description: Visible signal UUID for its opening question. Supply only scope alongside it.
+                  in: query
+                  name: question_of
+                  required: false
                   schema:
                     type: string
                 - description: Status filter.
@@ -1017,19 +1022,19 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -1043,13 +1048,13 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
@@ -1091,13 +1096,13 @@ paths:
         get:
             operationId: ""
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true

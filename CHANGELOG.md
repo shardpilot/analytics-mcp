@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.4.0
+
+- Read ShardPilot analytics through 58 MCP tools. The six new ones:
+  - `list_game_answers` lists the named reads available for a game, their
+    columns, accepted inputs, example questions, and the game's local date.
+  - `get_game_answer` reads a named game answer with the dates, windows,
+    platform, country, version, or grouping listed for that read — including
+    `money` (earnings and advertising costs over 1–31 closed days, with
+    missing amounts treated as unknown), `first_minutes` (early play from
+    first open), `crash_players` (distinct affected players), and `crashes`
+    (crash reports).
+  - `explore_ask` finds where players leave across chosen milestones in
+    English or Russian, matching described steps against events measured in
+    that game and environment (`step_events`) before counting drop-off
+    (`where_they_leave`).
+  - `get_explore` opens a saved sequence link and reports its counts and
+    sampling.
+  - `get_acquisition_creatives` compares ad creatives and campaign days over
+    1–92 dates and reports install overlap.
+  - `get_silent_players` reads new Android players with no install source
+    over 28 days, overall and on the newest version.
+- Every tool from v0.3.0 keeps its name and all prior inputs. Nine existing
+  tools accept additional optional inputs: `list_signals` adds `question_of`
+  for a visible marked signal's opening question, and eight query tools
+  (`get_acquisition_report`, `get_campaign_advice`, `get_levels`,
+  `get_link_results`, `get_runtime_first_days`,
+  `get_runtime_play_store_metrics`, `get_runtime_property_distribution`,
+  `get_starts`) add optional filters, date bounds, breakdowns, or extra
+  detail.
+
 ## v0.3.0
 
 - The server works with the public address of the Analytics API. Set

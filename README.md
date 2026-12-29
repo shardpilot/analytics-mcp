@@ -8,7 +8,7 @@ over stdin and stdout and sends logs to stderr.
 1. With Go 1.27.5 or later, install the server from the tagged Go module.
 
    ```sh
-   go install github.com/shardpilot/analytics-mcp/cmd/analytics-mcp@v0.3.0
+   go install github.com/shardpilot/analytics-mcp/cmd/analytics-mcp@v0.4.0
    ```
 
 2. In the ShardPilot console, open **Integrations → Agent & keys** and create a

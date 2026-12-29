@@ -1,4 +1,4 @@
-# Agent-facing descriptions for the 52 Analytics MCP read tools.
+# Agent-facing descriptions for the 58 Analytics MCP read tools.
 #
 # toolgen takes route names, parameter types, enums, integer bounds, and
 # requiredness from the vendored OpenAPI specs, and takes every tool and
@@ -6,14 +6,14 @@
 # Every tool description is at most 300 characters.
 
 shared_params:
-  workspace_id: "Omit for the default scope."
-  app_id: "Omit for the default scope."
-  environment_id: "Omit for the default scope."
-  from: "Range start (RFC3339 inclusive; with to, max 366d)."
-  to: "Range end (RFC3339 exclusive; with from)."
-  window: "Lookback preset (ignored with from/to)."
-  segment_id: "Saved segment ID (not with segment_key)."
-  segment_key: "Saved segment key (not with segment_id)."
+  workspace_id: "ID or default scope."
+  app_id: "ID or default scope."
+  environment_id: "ID or default scope."
+  from: "RFC3339 start, inclusive. Pair with to, ≤366d."
+  to: "RFC3339 end, exclusive. Pair with from."
+  window: "Preset unless dates supplied."
+  segment_id: "Segment ID or use segment_key."
+  segment_key: "Segment key or use segment_id."
   breakdown: "Breakdown dimension or prop:<key>."
   limit: "Max rows."
   source: "Event source filter."
@@ -33,45 +33,102 @@ shared_params:
   currency: "Currency code filter (e.g. USD); omit to sum all."
 
 # Filter matching semantics for every tool with a `filters` parameter.
-# Each tool maps to one of three shared phrases and its vendored OpenAPI line.
+# Each tool maps to the matching shared phrase and its vendored OpenAPI line.
 filter_meanings:
-  session: "Filters sessions by their first event; later events in a selected session still count (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values."
-  player: "Filters players by their entry event (cohort-start or first step-1); later activity still counts (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values."
-  event: "Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values."
+  session: "Match each session's first event, then count later events. Use | between clauses. See get_runtime_fact_dimension_values."
+  player: "Match the entry event (cohort start or step 1), including later activity. Join with |. See get_runtime_fact_dimension_values."
+  event: "Match each event (dimension:op:value|dimension:op:value). See get_runtime_fact_dimension_values."
+  arrival: "First visit platform, country, app_version or source. Example country:in:PH|source:not_in:organic."
+  start: "Starts by platform, country or app_version. Example platform:in:android|country:not_in:DE."
+  level: "Attempt platform and app_version, visit country or install source. Example country:in:PH|platform:not_in:ios."
+  acquisition: "Costs use network, installs first open, new players first visit. One clause each, e.g. country:in:PH|platform:not_in:ios."
 
 filter_tools:
+  get_acquisition_report:
+    meaning: acquisition
+    spec_line: "openapi/analytics-query.v1.yaml:2797"
+  get_runtime_first_days:
+    meaning: arrival
+    spec_line: "openapi/analytics-query.v1.yaml:2313"
+  get_levels:
+    meaning: level
+    spec_line: "openapi/analytics-query.v1.yaml:3036"
+  get_starts:
+    meaning: start
+    spec_line: "openapi/analytics-query.v1.yaml:2980"
+  get_runtime_property_distribution:
+    meaning: event
+    spec_line: "openapi/analytics-query.v1.yaml:5410"
   get_runtime_engagement:
     meaning: session
-    spec_line: "openapi/analytics-query.v1.yaml:4796"
+    spec_line: "openapi/analytics-query.v1.yaml:5436"
   get_runtime_new_users:
     meaning: session
-    spec_line: "openapi/analytics-query.v1.yaml:4796"
+    spec_line: "openapi/analytics-query.v1.yaml:5436"
   get_runtime_new_vs_returning:
     meaning: session
-    spec_line: "openapi/analytics-query.v1.yaml:4796"
+    spec_line: "openapi/analytics-query.v1.yaml:5436"
   get_runtime_retention:
     meaning: player
-    spec_line: "openapi/analytics-query.v1.yaml:4767"
+    spec_line: "openapi/analytics-query.v1.yaml:5405"
   get_runtime_retention_grid:
     meaning: player
-    spec_line: "openapi/analytics-query.v1.yaml:4767"
+    spec_line: "openapi/analytics-query.v1.yaml:5405"
   get_runtime_funnel:
     meaning: player
-    spec_line: "openapi/analytics-query.v1.yaml:4768"
+    spec_line: "openapi/analytics-query.v1.yaml:5406"
   get_event_segmentation:
     meaning: event
-    spec_line: "openapi/analytics-query.v1.yaml:4772"
+    spec_line: "openapi/analytics-query.v1.yaml:5410"
   get_runtime_monetization:
     meaning: event
-    spec_line: "openapi/analytics-query.v1.yaml:4772"
+    spec_line: "openapi/analytics-query.v1.yaml:5410"
   get_runtime_ad_revenue:
     meaning: event
-    spec_line: "openapi/analytics-query.v1.yaml:2638"
+    spec_line: "openapi/analytics-query.v1.yaml:3219"
   query_pack_metric:
     meaning: event
-    spec_line: "openapi/analytics-query.v1.yaml:3274"
+    spec_line: "openapi/analytics-query.v1.yaml:3863"
 
 tools:
+  get_explore:
+    description: "Open a saved sequence link and report sampling. Use explore_ask for named milestones. Read-only."
+    params:
+      q: "Unpadded base64url of UTF-8 v1 definition. Full query ≤10000 bytes."
+
+  get_acquisition_creatives:
+    description: "Compare creatives and campaign days over 1–92 dates. Show install overlap. Never add the two totals. Read-only."
+    params:
+      from_day: "First date, inclusive (YYYY-MM-DD)."
+      through_day: "End date, exclusive (YYYY-MM-DD)."
+
+  get_silent_players:
+    description: "New Android players with no install source over 28 days, overall and newest version. Excludes the last hour. Read-only."
+
+  list_game_answers:
+    description: "List game reads, columns, parameters, examples and local date. Read-only."
+
+  explore_ask:
+    description: "Where players leave. Use step_events in this game first for descriptions. Prefer exact terms, ask on ties and suggest only related names. Credit through the furthest step. Show dates, percentages, bases and sample fraction. Read-only."
+    params:
+      definition: 'JSON with game (explore_game from list_game_answers), days (e.g. {"last":28}), within 10m/1h/1d/7d of entry. Use ask "step_events" for names, then "where_they_leave" with returned dates, players new/all and steps (2–8 objects with event and optional property and equals). Keep repeats. Omit way and order. Max 8192 bytes, encoded query ≤10000 bytes.'
+      lang: "en (default) or ru."
+
+  get_game_answer:
+    description: "Use money for income and ad costs over 1–31 closed days. Treat missing amounts as unknown. Use first_minutes for early play, explore_ask for steps, crash_players for people and crashes for reports. Read-only."
+    params:
+      read: "Name from list_game_answers."
+      lang: "en (default) or ru."
+      from: "First date, inclusive (YYYY-MM-DD)."
+      to: "Last date, inclusive (YYYY-MM-DD)."
+      by: "Group by country, platform or version."
+      window: "Use a listed window for the read. For crash_players choose 24h, 7d or 30d."
+      platform: "For compare_versions, choose the same platform for both versions."
+      measure: "Measure from takes."
+      country: "Two-letter uppercase code."
+      version: "Exact version."
+      other: "Other version for comparison."
+
   list_app_shared_rules:
     description: "List shared alert rules reaching one app, with conditions, origin, evaluation state, and local overrides. Group origins return a group ID, not a name. Read-only."
 
@@ -141,7 +198,7 @@ tools:
   get_monitor_status_summary:
     description: "Summarize current status across active monitors (ok, breached, unavailable, error, no_recent_history) with totals and latest readings. limit caps rows, not totals. Read-only."
     params:
-      window: "Lookback window preset."
+      window: "Lookback preset."
 
   get_monitor_escalation_policy:
     description: "Read one monitor's escalation re-notify intervals (0 = off per severity), max re-notifies, and sink switch point. Returns 404 if none is set. Read-only."
@@ -152,7 +209,7 @@ tools:
   list_monitor_evaluations:
     description: "Read past monitor evaluation history (values, states, severity, timestamps). Call get_monitor_evaluation for a live check now. Read-only."
     params:
-      window: "Lookback window preset."
+      window: "Lookback preset."
 
   list_monitor_sink_routes:
     description: "List primary and escalation notification sink routes for one monitor. Zero primary routes means scope-level sinks are used. Read-only."
@@ -173,12 +230,13 @@ tools:
     description: "List enabled analytics packs, metric keys, compatible aggregations, and dimensions for this app environment. Call before query_pack_metric to get valid keys. Read-only."
 
   get_acquisition_report:
-    description: "Read daily installs, revenue, ad spend, and ROAS/CPI by campaign. If coverage hides a ratio, say so; never infer or report 0. Spans 1-31 account dates. Read-only."
+    description: "Daily installs, revenue, spend, ROAS and CPI by campaign. If coverage hides a ratio, say so. Never infer zero. Read-only."
     params:
-      from_day: "First account date (YYYY-MM-DD, inclusive)."
-      through_day: "End account date (YYYY-MM-DD, exclusive; 1-31 days)."
-      horizon_days: "Revenue horizon in UTC days from install (1, 7, or 30; default 7)."
-      grain: "Reporting level: campaign (default). ad and creative are refused: an install names its campaign only."
+      from_day: "First account day (YYYY-MM-DD)."
+      through_day: "Exclusive end (YYYY-MM-DD), 1–92 account dates after from_day."
+      horizon_days: "UTC days from install, default 7."
+      grain: "Use campaign (default). Only campaigns identify installs."
+      by: "Add country totals."
 
   get_game_standard:
     description: "Check which of the ten things every game sends arrive, what to repair, and which own events only look like one. Done when open and questions are 0: send what is missing (the command shardpilot check names the events), or name it in none. Read-only."
@@ -186,10 +244,16 @@ tools:
       none: "Parts this game lacks, comma-separated: progressions, tutorial, features, resources, ads, purchases, crashes, accounts."
 
   get_campaign_advice:
-    description: "Read the answer for each paid campaign of the last 14 finished days: stop, keep, how many players are missing, or that nobody can tell. Changes nothing in an ad account. Read-only."
+    description: "Paid campaign advice for 14 closed days by default. Selected dates affect totals and install path. Read-only."
+    params:
+      from_day: "Start date within 31 days, with through_day."
+      through_day: "Exclusive end, ≤31 days after from_day."
 
   get_link_results:
-    description: "Read what each of the studio's Google Play links brought in 84 days: opens, new players, who came back. The code is the end of the link's address. Players who refuse measurement are missing, so each brings at least this many. Read-only."
+    description: "Google Play links by opens, new players and returns. Counts omit players declining measurement. Default 84 days. Read-only."
+    params:
+      from: "First game date (YYYY-MM-DD), ≤84 days ago. Pair with to."
+      to: "Inclusive end through today."
 
   get_attribution_sources:
     description: "Read when Google Play and the Google Ads costs were heard last; one that is absent was silent for 30 days. The studio's own links have their opens of the last 7 days instead. Always the players' environment. Read-only."
@@ -198,17 +262,19 @@ tools:
     description: "List the newest 16 installs of a game's test builds with what Google Play said about their source. One per installation, within seconds, and only if ad measurement was allowed. Read-only."
 
   get_starts:
-    description: "Read how often a game was started and how many starts were played. The others left the first page or did not agree; nobody can tell which. Older SDK versions are in neither number. Read-only."
+    description: "Game starts and how many were played. Includes only reporting SDKs. A start without play has no known cause. Read-only."
     params:
-      from_day: "First day (YYYY-MM-DD, at most 86 days ago; with through_day)."
-      through_day: "Day after the last one (YYYY-MM-DD, at most 31 days after from_day)."
+      from_day: "First date, ≤86 days ago. Pair with through_day."
+      through_day: "Exclusive end ≤31 days later."
 
   get_levels:
-    description: "Read how far players get through a game's levels: who started and won each, who left the game there, and where they stop. A game that sends no progressions has none. Read-only."
+    description: "Level starts, wins and where players stop. Requires progression events. Read-only."
     params:
-      window: "Days before today, 7d or 28d (default 28d), and today as far as it has gone."
-      version: "Only players who got to the level on this app version (at most 128 characters)."
-      kind: "What to read, in the studio's own word, e.g. quest (only a to z and _, at most 40 characters); default the levels."
+      window: "Closed days plus today. Default 28d."
+      version: "Version at level entry, ≤128 characters."
+      kind: "Progression kind, e.g. quest. Up to 40 lowercase letters or underscores."
+      from: "First date with to. Use 1–92 of the past 728 days. Omit window."
+      to: "Inclusive end through today."
 
   get_runtime_ad_revenue:
     description: "Read blended ARPDAU (IAP + modeled ad revenue) and all-spend efficiency ratio. Modeled ad revenue is always separate from verified IAP; efficiency uses rolling window only. Read-only."
@@ -232,11 +298,14 @@ tools:
     params:
       fact_family: "Pack fact family key from list_pack_catalog."
       dimension_key: "Filterable dimension key on that fact family."
-      window: "Lookback window preset."
+      window: "Lookback preset."
       prefix: "Case-insensitive prefix to narrow returned values."
 
   get_runtime_first_days:
-    description: "Read new players' first-24h progression steps and return rates automatically, without setup. Window adapts to app volume (up to 28d, 7d, or 1d). Read-only."
+    description: "First 24 hours of progress and returns for new players. Automatic window or arrival dates. Read-only."
+    params:
+      from: "First arrival date within retention, ≤87 days ago. Use with to."
+      to: "Inclusive end through today."
 
   get_runtime_funnel:
     description: "Measure ordered step-by-step actor conversion across 2 to 20 comma-separated steps. Conversion window spans the selected range; do not pass fewer than 2 events. Read-only."
@@ -271,12 +340,14 @@ tools:
       window: "Whole UTC days ending today (24h, 7d, 30d; default 30d)."
       from: "Inclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with to, max 366d)."
       to: "Exclusive UTC midnight (YYYY-MM-DDT00:00:00Z; with from)."
+      include: "Add ratings."
 
   get_runtime_property_distribution:
-    description: "Read top values and counts for one approved top-level event property on one event_name. Nested paths and PII keys are rejected; check list_tracking_plan_properties first. Read-only."
+    description: "Count top values of an approved event property. Check list_tracking_plan_properties first. No PII or nested paths. Read-only."
     params:
       event_name: "Exact event name."
       property_path: "Approved top-level property name (no nesting or props. prefix)."
+      breakdown: "Split by event dimension."
 
   get_runtime_retention:
     description: "Read aggregate cohort retention curve (cohort_actors, retained_actors, rates) across bucket_days. Cohorts shift back by max bucket_days; use get_runtime_retention_grid for per-day rows. Read-only."
@@ -317,6 +388,7 @@ tools:
   list_signals:
     description: "List analytics signals (monitor breaches, anomalies, rank changes, silence, quota alerts). Keyset paging (since_mutation_at + since_signal_key) requires order=asc. Read-only."
     params:
+      question_of: "Visible signal UUID for its opening question. Supply only scope alongside it."
       kind: "Signal kind filter."
       order: "desc (default, newest last_seen_at) or asc (oldest mutation_at, for keyset paging)."
       since_mutation_at: "Last row's mutation_at (RFC3339); requires order=asc and since_signal_key."

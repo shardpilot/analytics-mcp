@@ -33,19 +33,19 @@ paths:
         get:
             operationId: getRuntimePackCatalog
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -59,37 +59,37 @@ paths:
         get:
             operationId: getAcquisitionReport
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: First account date (YYYY-MM-DD, inclusive).
+                - description: First account day (YYYY-MM-DD).
                   in: query
                   name: from_day
                   required: true
                   schema:
                     type: string
-                - description: End account date (YYYY-MM-DD, exclusive; 1-31 days).
+                - description: Exclusive end (YYYY-MM-DD), 1–92 account dates after from_day.
                   in: query
                   name: through_day
                   required: true
                   schema:
                     type: string
-                - description: Revenue horizon in UTC days from install (1, 7, or 30; default 7).
+                - description: UTC days from install, default 7.
                   in: query
                   name: horizon_days
                   required: false
@@ -100,7 +100,7 @@ paths:
                         - 7
                         - 30
                     type: integer
-                - description: 'Reporting level: campaign (default). ad and creative are refused: an install names its campaign only.'
+                - description: Use campaign (default). Only campaigns identify installs.
                   in: query
                   name: grain
                   required: false
@@ -111,33 +111,85 @@ paths:
                         - ad
                         - creative
                     type: string
+                - description: Costs use network, installs first open, new players first visit. One clause each, e.g. country:in:PH|platform:not_in:ios.
+                  in: query
+                  name: filters
+                  required: false
+                  schema:
+                    type: string
+                - description: Add country totals.
+                  in: query
+                  name: by
+                  required: false
+                  schema:
+                    enum:
+                        - country
+                    type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read daily installs, revenue, ad spend, and ROAS/CPI by campaign. If coverage hides a ratio, say so; never infer or report 0. Spans 1-31 account dates. Read-only.
-    /v1/analytics/query/ad_revenue:
+            summary: Daily installs, revenue, spend, ROAS and CPI by campaign. If coverage hides a ratio, say so. Never infer zero. Read-only.
+    /v1/analytics/query/acquisition-creatives:
         get:
-            operationId: getRuntimeAdRevenue
+            operationId: getAcquisitionCreatives
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: First date, inclusive (YYYY-MM-DD).
+                  in: query
+                  name: from_day
+                  required: true
+                  schema:
+                    type: string
+                - description: End date, exclusive (YYYY-MM-DD).
+                  in: query
+                  name: through_day
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Compare creatives and campaign days over 1–92 dates. Show install overlap. Never add the two totals. Read-only.
+    /v1/analytics/query/ad_revenue:
+        get:
+            operationId: getRuntimeAdRevenue
+            parameters:
+                - description: ID or default scope.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Match each event (dimension:op:value|dimension:op:value). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -154,13 +206,13 @@ paths:
                         - 30d
                         - 90d
                     type: string
-                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                - description: RFC3339 start, inclusive. Pair with to, ≤366d.
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
@@ -176,23 +228,207 @@ paths:
                 "200":
                     description: JSON response from the Analytics API
             summary: Read blended ARPDAU (IAP + modeled ad revenue) and all-spend efficiency ratio. Modeled ad revenue is always separate from verified IAP; efficiency uses rolling window only. Read-only.
-    /v1/analytics/query/attribution-sources:
+    /v1/analytics/query/answers:
         get:
-            operationId: getAttributionSources
+            operationId: listGameAnswers
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: List game reads, columns, parameters, examples and local date. Read-only.
+    /v1/analytics/query/answers/{read}:
+        get:
+            operationId: getGameAnswer
+            parameters:
+                - description: Name from list_game_answers.
+                  in: path
+                  name: read
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: en (default) or ru.
+                  in: query
+                  name: lang
+                  required: false
+                  schema:
+                    default: en
+                    type: string
+                - description: First date, inclusive (YYYY-MM-DD).
+                  in: query
+                  name: from
+                  required: false
+                  schema:
+                    type: string
+                - description: Last date, inclusive (YYYY-MM-DD).
+                  in: query
+                  name: to
+                  required: false
+                  schema:
+                    type: string
+                - description: Use a listed window for the read. For crash_players choose 24h, 7d or 30d.
+                  in: query
+                  name: window
+                  required: false
+                  schema:
+                    enum:
+                        - 24h
+                        - 7d
+                        - 28d
+                        - 30d
+                        - 90d
+                    type: string
+                - description: Group by country, platform or version.
+                  in: query
+                  name: by
+                  required: false
+                  schema:
+                    enum:
+                        - country
+                        - platform
+                        - version
+                    type: string
+                - description: Measure from takes.
+                  in: query
+                  name: measure
+                  required: false
+                  schema:
+                    type: string
+                - description: Two-letter uppercase code.
+                  in: query
+                  name: country
+                  required: false
+                  schema:
+                    type: string
+                - description: Exact version.
+                  in: query
+                  name: version
+                  required: false
+                  schema:
+                    type: string
+                - description: Other version for comparison.
+                  in: query
+                  name: other
+                  required: false
+                  schema:
+                    type: string
+                - description: For compare_versions, choose the same platform for both versions.
+                  in: query
+                  name: platform
+                  required: false
+                  schema:
+                    enum:
+                        - android
+                        - ios
+                        - web
+                        - windows
+                        - macos
+                        - linux
+                        - tvos
+                        - xbox
+                        - ps4
+                        - ps5
+                        - switch
+                        - other
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Use money for income and ad costs over 1–31 closed days. Treat missing amounts as unknown. Use first_minutes for early play, explore_ask for steps, crash_players for people and crashes for reports. Read-only.
+    /v1/analytics/query/answers/explore_ask:
+        get:
+            operationId: exploreAsk
+            parameters:
+                - description: ID or default scope.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: JSON with game (explore_game from list_game_answers), days (e.g. {"last":28}), within 10m/1h/1d/7d of entry. Use ask "step_events" for names, then "where_they_leave" with returned dates, players new/all and steps (2–8 objects with event and optional property and equals). Keep repeats. Omit way and order. Max 8192 bytes, encoded query ≤10000 bytes.
+                  in: query
+                  name: definition
+                  required: true
+                  schema:
+                    type: string
+                - description: en (default) or ru.
+                  in: query
+                  name: lang
+                  required: false
+                  schema:
+                    default: en
+                    enum:
+                        - en
+                        - ru
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Where players leave. Use step_events in this game first for descriptions. Prefer exact terms, ask on ties and suggest only related names. Credit through the furthest step. Show dates, percentages, bases and sample fraction. Read-only.
+    /v1/analytics/query/attribution-sources:
+        get:
+            operationId: getAttributionSources
+            parameters:
+                - description: ID or default scope.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -206,51 +442,63 @@ paths:
         get:
             operationId: getCampaignAdvice
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
+                  schema:
+                    type: string
+                - description: Start date within 31 days, with through_day.
+                  in: query
+                  name: from_day
+                  required: false
+                  schema:
+                    type: string
+                - description: Exclusive end, ≤31 days after from_day.
+                  in: query
+                  name: through_day
+                  required: false
                   schema:
                     type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: 'Read the answer for each paid campaign of the last 14 finished days: stop, keep, how many players are missing, or that nobody can tell. Changes nothing in an ad account. Read-only.'
+            summary: Paid campaign advice for 14 closed days by default. Selected dates affect totals and install path. Read-only.
     /v1/analytics/query/engagement:
         get:
             operationId: getRuntimeEngagement
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Lookback preset (ignored with from/to).
+                - description: Preset unless dates supplied.
                   in: query
                   name: window
                   required: false
@@ -261,31 +509,31 @@ paths:
                         - 7d
                         - 30d
                     type: string
-                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                - description: RFC3339 start, inclusive. Pair with to, ≤366d.
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: Filters sessions by their first event; later events in a selected session still count (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match each session's first event, then count later events. Use | between clauses. See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
                   schema:
                     type: string
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
@@ -299,25 +547,25 @@ paths:
         get:
             operationId: getEventSegmentation
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Lookback preset (ignored with from/to).
+                - description: Preset unless dates supplied.
                   in: query
                   name: window
                   required: false
@@ -334,7 +582,7 @@ paths:
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
@@ -380,19 +628,19 @@ paths:
                     maximum: 200
                     minimum: 1
                     type: integer
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match each event (dimension:op:value|dimension:op:value). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -402,23 +650,55 @@ paths:
                 "200":
                     description: JSON response from the Analytics API
             summary: Count events over time, optionally filtered or broken down by dimension or prop:<key>. prop:<key> requires event_name; limit caps top-N values, not time buckets. Read-only.
-    /v1/analytics/query/fact-dimension-values:
+    /v1/analytics/query/explore:
         get:
-            operationId: getRuntimeFactDimensionValues
+            operationId: getExplore
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: Unpadded base64url of UTF-8 v1 definition. Full query ≤10000 bytes.
+                  in: query
+                  name: q
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: Open a saved sequence link and report sampling. Use explore_ask for named milestones. Read-only.
+    /v1/analytics/query/fact-dimension-values:
+        get:
+            operationId: getRuntimeFactDimensionValues
+            parameters:
+                - description: ID or default scope.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -436,7 +716,7 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Lookback window preset.
+                - description: Lookback preset.
                   in: query
                   name: window
                   required: false
@@ -470,45 +750,63 @@ paths:
         get:
             operationId: getRuntimeFirstDays
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
+                - description: First arrival date within retention, ≤87 days ago. Use with to.
+                  in: query
+                  name: from
+                  required: false
+                  schema:
+                    type: string
+                - description: Inclusive end through today.
+                  in: query
+                  name: to
+                  required: false
+                  schema:
+                    type: string
+                - description: First visit platform, country, app_version or source. Example country:in:PH|source:not_in:organic.
+                  in: query
+                  name: filters
+                  required: false
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read new players' first-24h progression steps and return rates automatically, without setup. Window adapts to app volume (up to 28d, 7d, or 1d). Read-only.
+            summary: First 24 hours of progress and returns for new players. Automatic window or arrival dates. Read-only.
     /v1/analytics/query/funnel:
         get:
             operationId: getRuntimeFunnel
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -520,7 +818,7 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Lookback preset (ignored with from/to).
+                - description: Preset unless dates supplied.
                   in: query
                   name: window
                   required: false
@@ -531,13 +829,13 @@ paths:
                         - 7d
                         - 30d
                     type: string
-                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                - description: RFC3339 start, inclusive. Pair with to, ≤366d.
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
@@ -568,19 +866,19 @@ paths:
                     maximum: 200
                     minimum: 1
                     type: integer
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: Filters players by their entry event (cohort-start or first step-1); later activity still counts (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match the entry event (cohort start or step 1), including later activity. Join with |. See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -594,19 +892,19 @@ paths:
         get:
             operationId: getGameStandard
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -626,25 +924,25 @@ paths:
         get:
             operationId: getLevels
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Days before today, 7d or 28d (default 28d), and today as far as it has gone.
+                - description: Closed days plus today. Default 28d.
                   in: query
                   name: window
                   required: false
@@ -654,13 +952,31 @@ paths:
                         - 7d
                         - 28d
                     type: string
-                - description: Only players who got to the level on this app version (at most 128 characters).
+                - description: First date with to. Use 1–92 of the past 728 days. Omit window.
+                  in: query
+                  name: from
+                  required: false
+                  schema:
+                    type: string
+                - description: Inclusive end through today.
+                  in: query
+                  name: to
+                  required: false
+                  schema:
+                    type: string
+                - description: Version at level entry, ≤128 characters.
                   in: query
                   name: version
                   required: false
                   schema:
                     type: string
-                - description: What to read, in the studio's own word, e.g. quest (only a to z and _, at most 40 characters); default the levels.
+                - description: Attempt platform and app_version, visit country or install source. Example country:in:PH|platform:not_in:ios.
+                  in: query
+                  name: filters
+                  required: false
+                  schema:
+                    type: string
+                - description: Progression kind, e.g. quest. Up to 40 lowercase letters or underscores.
                   in: query
                   name: kind
                   required: false
@@ -669,56 +985,68 @@ paths:
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: 'Read how far players get through a game''s levels: who started and won each, who left the game there, and where they stop. A game that sends no progressions has none. Read-only.'
+            summary: Level starts, wins and where players stop. Requires progression events. Read-only.
     /v1/analytics/query/link-results:
         get:
             operationId: getLinkResults
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
+                  schema:
+                    type: string
+                - description: First game date (YYYY-MM-DD), ≤84 days ago. Pair with to.
+                  in: query
+                  name: from
+                  required: false
+                  schema:
+                    type: string
+                - description: Inclusive end through today.
+                  in: query
+                  name: to
+                  required: false
                   schema:
                     type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: 'Read what each of the studio''s Google Play links brought in 84 days: opens, new players, who came back. The code is the end of the link''s address. Players who refuse measurement are missing, so each brings at least this many. Read-only.'
+            summary: Google Play links by opens, new players and returns. Counts omit players declining measurement. Default 84 days. Read-only.
     /v1/analytics/query/monetization:
         get:
             operationId: getRuntimeMonetization
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Lookback preset (ignored with from/to).
+                - description: Preset unless dates supplied.
                   in: query
                   name: window
                   required: false
@@ -729,13 +1057,13 @@ paths:
                         - 7d
                         - 30d
                     type: string
-                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                - description: RFC3339 start, inclusive. Pair with to, ≤366d.
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
@@ -766,7 +1094,7 @@ paths:
                     maximum: 100
                     minimum: 1
                     type: integer
-                - description: Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match each event (dimension:op:value|dimension:op:value). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -780,25 +1108,25 @@ paths:
         get:
             operationId: getRuntimeNewUsers
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Lookback preset (ignored with from/to).
+                - description: Preset unless dates supplied.
                   in: query
                   name: window
                   required: false
@@ -809,31 +1137,31 @@ paths:
                         - 7d
                         - 30d
                     type: string
-                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                - description: RFC3339 start, inclusive. Pair with to, ≤366d.
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: Filters sessions by their first event; later events in a selected session still count (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match each session's first event, then count later events. Use | between clauses. See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
                   schema:
                     type: string
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
@@ -847,25 +1175,25 @@ paths:
         get:
             operationId: getRuntimeNewVsReturning
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Lookback preset (ignored with from/to).
+                - description: Preset unless dates supplied.
                   in: query
                   name: window
                   required: false
@@ -876,31 +1204,31 @@ paths:
                         - 7d
                         - 30d
                     type: string
-                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                - description: RFC3339 start, inclusive. Pair with to, ≤366d.
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
                   schema:
                     type: string
-                - description: Filters sessions by their first event; later events in a selected session still count (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match each session's first event, then count later events. Use | between clauses. See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
                   schema:
                     type: string
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
@@ -914,19 +1242,19 @@ paths:
         get:
             operationId: getRuntimePackMetric
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -938,7 +1266,7 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Lookback preset (ignored with from/to).
+                - description: Preset unless dates supplied.
                   in: query
                   name: window
                   required: false
@@ -949,13 +1277,13 @@ paths:
                         - 7d
                         - 30d
                     type: string
-                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                - description: RFC3339 start, inclusive. Pair with to, ≤366d.
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
@@ -991,7 +1319,7 @@ paths:
                     maximum: 100
                     minimum: 1
                     type: integer
-                - description: Filters each event (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match each event (dimension:op:value|dimension:op:value). See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -1011,19 +1339,19 @@ paths:
         get:
             operationId: getRuntimePlayStoreMetrics
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -1052,6 +1380,14 @@ paths:
                   required: false
                   schema:
                     type: string
+                - description: Add ratings.
+                  in: query
+                  name: include
+                  required: false
+                  schema:
+                    enum:
+                        - ratings
+                    type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
@@ -1060,19 +1396,19 @@ paths:
         get:
             operationId: getRuntimePropertyDistribution
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -1090,7 +1426,7 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: Lookback preset (ignored with from/to).
+                - description: Preset unless dates supplied.
                   in: query
                   name: window
                   required: false
@@ -1101,13 +1437,13 @@ paths:
                         - 7d
                         - 30d
                     type: string
-                - description: Range start (RFC3339 inclusive; with to, max 366d).
+                - description: RFC3339 start, inclusive. Pair with to, ≤366d.
                   in: query
                   name: from
                   required: false
                   schema:
                     type: string
-                - description: Range end (RFC3339 exclusive; with from).
+                - description: RFC3339 end, exclusive. Pair with from.
                   in: query
                   name: to
                   required: false
@@ -1123,13 +1459,13 @@ paths:
                         - server
                         - backend
                     type: string
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
@@ -1144,27 +1480,46 @@ paths:
                     maximum: 100
                     minimum: 1
                     type: integer
+                - description: Match each event (dimension:op:value|dimension:op:value). See get_runtime_fact_dimension_values.
+                  in: query
+                  name: filters
+                  required: false
+                  schema:
+                    type: string
+                - description: Split by event dimension.
+                  in: query
+                  name: breakdown
+                  required: false
+                  schema:
+                    default: none
+                    enum:
+                        - none
+                        - platform
+                        - country
+                        - app_version
+                        - release_version
+                    type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read top values and counts for one approved top-level event property on one event_name. Nested paths and PII keys are rejected; check list_tracking_plan_properties first. Read-only.
+            summary: Count top values of an approved event property. Check list_tracking_plan_properties first. No PII or nested paths. Read-only.
     /v1/analytics/query/retention:
         get:
             operationId: getRuntimeRetention
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -1253,19 +1608,19 @@ paths:
                     maximum: 200
                     minimum: 1
                     type: integer
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: Filters players by their entry event (cohort-start or first step-1); later activity still counts (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match the entry event (cohort start or step 1), including later activity. Join with |. See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -1286,19 +1641,19 @@ paths:
         get:
             operationId: getRuntimeRetentionGrid
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -1360,19 +1715,19 @@ paths:
                         - server
                         - backend
                     type: string
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
                   schema:
                     type: string
-                - description: Filters players by their entry event (cohort-start or first step-1); later activity still counts (dimension:op:value|dimension:op:value, never ';'). See get_runtime_fact_dimension_values.
+                - description: Match the entry event (cohort start or step 1), including later activity. Join with |. See get_runtime_fact_dimension_values.
                   in: query
                   name: filters
                   required: false
@@ -1386,31 +1741,31 @@ paths:
         get:
             operationId: getRuntimeSegmentPreview
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: Saved segment ID (not with segment_key).
+                - description: Segment ID or use segment_key.
                   in: query
                   name: segment_id
                   required: false
                   schema:
                     type: string
-                - description: Saved segment key (not with segment_id).
+                - description: Segment key or use segment_id.
                   in: query
                   name: segment_key
                   required: false
@@ -1420,61 +1775,93 @@ paths:
                 "200":
                     description: JSON response from the Analytics API
             summary: Preview an active saved segment's aggregate actor_count, event_count, and session_count. Never returns player lists; pass segment_id or segment_key, not both. Read-only.
-    /v1/analytics/query/starts:
+    /v1/analytics/query/silent-players:
         get:
-            operationId: getStarts
+            operationId: getSilentPlayers
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
                   schema:
                     type: string
-                - description: First day (YYYY-MM-DD, at most 86 days ago; with through_day).
+            responses:
+                "200":
+                    description: JSON response from the Analytics API
+            summary: New Android players with no install source over 28 days, overall and newest version. Excludes the last hour. Read-only.
+    /v1/analytics/query/starts:
+        get:
+            operationId: getStarts
+            parameters:
+                - description: ID or default scope.
+                  in: query
+                  name: workspace_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: app_id
+                  required: true
+                  schema:
+                    type: string
+                - description: ID or default scope.
+                  in: query
+                  name: environment_id
+                  required: true
+                  schema:
+                    type: string
+                - description: First date, ≤86 days ago. Pair with through_day.
                   in: query
                   name: from_day
                   required: false
                   schema:
                     type: string
-                - description: Day after the last one (YYYY-MM-DD, at most 31 days after from_day).
+                - description: Exclusive end ≤31 days later.
                   in: query
                   name: through_day
+                  required: false
+                  schema:
+                    type: string
+                - description: Starts by platform, country or app_version. Example platform:in:android|country:not_in:DE.
+                  in: query
+                  name: filters
                   required: false
                   schema:
                     type: string
             responses:
                 "200":
                     description: JSON response from the Analytics API
-            summary: Read how often a game was started and how many starts were played. The others left the first page or did not agree; nobody can tell which. Older SDK versions are in neither number. Read-only.
+            summary: Game starts and how many were played. Includes only reporting SDKs. A start without play has no known cause. Read-only.
     /v1/analytics/query/steam-gtm:
         get:
             operationId: getRuntimeSteamGTM
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -1530,19 +1917,19 @@ paths:
         get:
             operationId: getTestInstalls
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: app_id
                   required: true
                   schema:
                     type: string
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: environment_id
                   required: true
@@ -1556,7 +1943,7 @@ paths:
         get:
             operationId: getRuntimeUsage
             parameters:
-                - description: Omit for the default scope.
+                - description: ID or default scope.
                   in: query
                   name: workspace_id
                   required: true
